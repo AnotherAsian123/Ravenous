@@ -1,0 +1,37 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>Ravenous</Name>
+  <Repository>ghcr.io/anotherasian123/ravenous:latest</Repository>
+  <Registry>https://github.com/AnotherAsian123/Ravenous/pkgs/container/ravenous</Registry>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/AnotherAsian123/Ravenous/issues</Support>
+  <Project>https://github.com/AnotherAsian123/Ravenous</Project>
+  <Overview>
+    Self-hosted Twitter/X media downloader. Drop a post link in and Ravenous grabs
+    every image and video belonging to that post in original quality, queues them
+    for review, and batch-downloads into per-account folders. Features: multi-link
+    paste and thread mode, daily watch-mode digest (browse thumbnails before
+    downloading), download history with dedupe, failed-batch requeue, cookies
+    support for age-restricted posts, an automatic per-account sorter, and a
+    mobile PWA share target.
+  </Overview>
+  <Category>Downloaders: MediaApp:Photos MediaApp:Video</Category>
+  <WebUI>http://[IP]:[PORT:8080]</WebUI>
+  <TemplateURL/>
+  <Icon>https://raw.githubusercontent.com/AnotherAsian123/Ravenous/main/app/static/icons/icon-512.png</Icon>
+  <ExtraParams>--health-interval=30s</ExtraParams>
+  <Config Name="WebUI Port" Target="8080" Default="8080" Mode="tcp" Description="Port for the Ravenous web interface" Type="Port" Display="always" Required="true" Mask="false">8080</Config>
+  <Config Name="Config" Target="/config" Default="/mnt/user/appdata/ravenous" Mode="rw" Description="App data: database, logs, cookies, thumbnail cache" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/ravenous</Config>
+  <Config Name="Downloads" Target="/downloads" Default="/mnt/user/downloads/ravenous" Mode="rw" Description="Where downloaded media lands (per-account folders)" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/downloads/ravenous</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Description="User ID for file ownership (99 = nobody)" Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Description="Group ID for file ownership (100 = users)" Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+  <Config Name="TZ" Target="TZ" Default="Etc/UTC" Description="Timezone (affects digest schedule and timestamps)" Type="Variable" Display="always" Required="false" Mask="false">Etc/UTC</Config>
+  <Config Name="Filename pattern" Target="FILENAME_PATTERN" Default="{tweet_id}_{n}.{ext}" Description="Tokens: {tweet_id} {n} {ext} {account} {date}" Type="Variable" Display="advanced" Required="false" Mask="false">{tweet_id}_{n}.{ext}</Config>
+  <Config Name="Max concurrent downloads" Target="MAX_CONCURRENT" Default="2" Description="Simultaneous downloads (keep low to stay under X's radar)" Type="Variable" Display="advanced" Required="false" Mask="false">2</Config>
+  <Config Name="Resolver URL" Target="RESOLVER_URL" Default="https://api.fxtwitter.com" Description="FxEmbed instance to resolve posts (point at a self-hosted one if desired)" Type="Variable" Display="advanced" Required="false" Mask="false">https://api.fxtwitter.com</Config>
+  <Config Name="Watch fetch time" Target="WATCH_FETCH_TIME" Default="06:00" Description="Daily digest fetch time (HH:MM, local TZ)" Type="Variable" Display="advanced" Required="false" Mask="false">06:00</Config>
+  <Config Name="Thumbnail retention days" Target="THUMB_RETENTION_DAYS" Default="30" Description="Days to keep digest thumbnails before pruning" Type="Variable" Display="advanced" Required="false" Mask="false">30</Config>
+  <Config Name="yt-dlp auto-update" Target="YTDLP_AUTOUPDATE" Default="true" Description="Update yt-dlp/gallery-dl on container start (recommended; X breaks them often)" Type="Variable" Display="advanced" Required="false" Mask="false">true</Config>
+</Container>

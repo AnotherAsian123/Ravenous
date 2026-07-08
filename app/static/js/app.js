@@ -99,3 +99,20 @@ function showBubble(job) {
 }
 
 document.body.addEventListener("toast", (e) => showToast(e.detail));
+
+// --- PWA -----------------------------------------------------------------
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/static/js/sw.js").catch(() => {});
+}
+
+// Share-target landing: /?shared=N
+const sharedCount = new URLSearchParams(location.search).get("shared");
+if (sharedCount !== null) {
+  history.replaceState(null, "", "/");
+  const n = parseInt(sharedCount, 10) || 0;
+  showToast(
+    n > 0
+      ? { message: `Added ${n} shared post${n !== 1 ? "s" : ""} to the queue.`, level: "success" }
+      : { message: "No new posts found in that share.", level: "info" }
+  );
+}

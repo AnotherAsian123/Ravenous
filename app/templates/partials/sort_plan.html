@@ -1,0 +1,26 @@
+{% if applied %}
+<p class="sort-done">Done: {{ applied }}.</p>
+{% elif moves %}
+<ul class="sort-plan">
+  {% for move in moves %}
+  <li class="sort-row {% if not move.ok %}sort-skip{% endif %}">
+    <span class="sort-file" title="{{ move.source }}">{{ move.source }}</span>
+    {% if move.ok %}
+    <span class="sort-arrow">&rarr;</span>
+    <span class="sort-dest">{{ move.dest_account }}/ <em>({{ move.reason }})</em></span>
+    {% else %}
+    <span class="sort-reason">{{ move.reason }}</span>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+<button class="btn btn-primary" hx-post="/api/sort/apply"
+        hx-vals='{"folder": "{{ folder }}"}'
+        hx-target="#sort-results" hx-swap="innerHTML"
+        hx-confirm="Move {{ moves | selectattr('ok') | list | length }} files into account folders?">
+  Apply ({{ moves | selectattr('ok') | list | length }} moves)
+  <span class="htmx-indicator spinner" aria-hidden="true"></span>
+</button>
+{% else %}
+<p class="cookie-hint">No loose media found in that folder.</p>
+{% endif %}

@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Ravenous{% endblock %}</title>
   <meta name="theme-color" content="#344055">
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="icon" type="image/png" href="/static/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
   <link rel="stylesheet" href="/static/css/app.css">
   <script src="/static/js/htmx.min.js"></script>
   <script defer src="/static/js/alpine.min.js"></script>
@@ -41,6 +44,14 @@
     <div id="cookie-cards" hx-get="/api/cookies" hx-trigger="load"></div>
     <h3 class="settings-section">Watched accounts</h3>
     <div id="watch-panel" hx-get="/api/watch" hx-trigger="load"></div>
+    <h3 class="settings-section">Sorter</h3>
+    <form class="watch-add" hx-post="/api/sort/plan" hx-target="#sort-results" hx-swap="innerHTML">
+      <input name="folder" list="folder-options" placeholder="folder to scan (blank = /downloads)" autocomplete="off">
+      <button type="submit" class="btn btn-ghost">Preview</button>
+    </form>
+    <p class="cookie-hint">Scans for loose media and files them into per-account folders.
+      Preview shows the plan first — nothing moves until you apply.</p>
+    <div id="sort-results"></div>
   </aside>
   <main class="content">
     {% block content %}{% endblock %}

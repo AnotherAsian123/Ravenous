@@ -141,6 +141,25 @@ async def list_folders(request: Request):
     return HTMLResponse(options)
 
 
+@router.get("/share")
+async def share_target(request: Request, url: str = "", text: str = "", title: str = ""):
+    """PWA share target: 'Share -> Ravenous' from the Twitter app."""
+    from fastapi.responses import RedirectResponse
+
+    state = request.app.state
+    tweet_ids = extract_tweet_ids(" ".join((url, text, title)))
+    added = 0
+    for tweet_id in tweet_ids:
+        try:
+            post = await state.limiter.run(state.resolver.resolve, tweet_id)
+            if post.media and await state.db.add_post(post):
+                added += 1
+        except ResolverError:
+            LOG.warning("Share ingest failed for %s", tweet_id, exc_info=True)
+    state.broadcaster.publish("queue")
+    return RedirectResponse(f"/?shared={added}", status_code=303)
+
+
 @router.get("/api/history", response_class=HTMLResponse)
 async def get_history(request: Request, q: str = ""):
     posts = await request.app.state.db.history(q)
@@ -274,6 +293,48 @@ async def queue_digest_items(request: Request):
         {"toast": {"message": message, "level": "error" if failed and not added else "success"}}
     )
     return resp
+
+
+def _sort_response(request: Request, moves, folder: str, applied: str = "",
+                   toast: dict | None = None):
+    resp = templates.TemplateResponse(
+        request, "partials/sort_plan.html",
+        {"moves": moves, "folder": folder, "applied": applied},
+    )
+    if toast:
+        resp.headers["HX-Trigger"] = json.dumps({"toast": toast})
+    return resp
+
+
+@router.post("/api/sort/plan", response_class=HTMLResponse)
+async def sort_plan(request: Request, folder: str = Form("")):
+    try:
+        moves = await request.app.state.sorter.plan(folder)
+    except ValueError as exc:
+        return _sort_response(request, [], folder,
+                              toast={"message": str(exc).capitalize() + ".", "level": "error"})
+    return _sort_response(request, moves, folder)
+
+
+@router.post("/api/sort/apply", response_class=HTMLResponse)
+async def sort_apply(request: Request, folder: str = Form("")):
+    state = request.app.state
+    try:
+        moves = await state.sorter.plan(folder)
+        moved, skipped = await state.sorter.apply(folder, moves)
+    except ValueError as exc:
+        return _sort_response(request, [], folder,
+                              toast={"message": str(exc).capitalize() + ".", "level": "error"})
+    detail = f"{moved} moved" + (f", {skipped} skipped" if skipped else "")
+    job_id = await state.db.create_job("sort", f"Sort {folder or '/downloads'}")
+    job = await state.db.finish_job(job_id, "success" if moved or not skipped else "partial", detail)
+    state.broadcaster.publish("job", json.dumps(
+        {"label": job["label"], "status": job["status"], "detail": job["detail"]}
+    ))
+    return _sort_response(
+        request, [], folder, applied=detail,
+        toast={"message": f"Sorted: {detail}.", "level": "success"},
+    )
 
 
 @router.get("/api/notifications", response_class=HTMLResponse)

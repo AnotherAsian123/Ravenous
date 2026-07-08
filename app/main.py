@@ -16,6 +16,7 @@ from .logging_setup import LOG, setup_logging
 from .ratelimit import RateLimiter
 from .resolver import CompositeResolver, FxEmbedResolver
 from .routes import router
+from .sorter import Sorter
 from .watch import WatchFetcher
 
 APP_DIR = Path(__file__).parent
@@ -40,6 +41,7 @@ async def lifespan(app: FastAPI):
     app.state.watcher = WatchFetcher(
         app.state.db, app.state.limiter, app.state.broadcaster
     )
+    app.state.sorter = Sorter(app.state.resolver, app.state.limiter)
 
     scheduler = AsyncIOScheduler()
     try:

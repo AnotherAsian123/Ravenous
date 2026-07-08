@@ -2,3 +2,13 @@ Prompt.txt
 CLAUDE.md
 STYLE.md
 plan.md
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local dev state
+dev-config/
+dev-downloads/

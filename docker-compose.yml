@@ -1,0 +1,14 @@
+services:
+  ravenous:
+    image: ghcr.io/anotherasian123/ravenous:latest
+    container_name: ravenous
+    ports:
+      - "8080:8080"
+    environment:
+      - PUID=99
+      - PGID=100
+      - TZ=Etc/UTC
+    volumes:
+      - ./config:/config
+      - ./downloads:/downloads
+    restart: unless-stopped

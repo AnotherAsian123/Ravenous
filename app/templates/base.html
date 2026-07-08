@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Ravenous{% endblock %}</title>
+  <meta name="theme-color" content="#344055">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script defer src="/static/js/htmx.min.js"></script>
+  <script defer src="/static/js/alpine.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <h1 class="brand">Ravenous</h1>
+  </header>
+  <main class="content">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

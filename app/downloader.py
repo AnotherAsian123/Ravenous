@@ -9,6 +9,7 @@ from pathlib import Path
 
 import httpx
 
+from . import cookies, videos
 from .config import settings
 from .db import Database
 from .events import Broadcaster
@@ -65,7 +66,7 @@ class Downloader:
             await asyncio.gather(*list(self._tasks), return_exceptions=True)
 
     async def start_batch(self, dest: str | None = None,
-                          kinds: tuple[str, ...] = ("photo",)) -> int:
+                          kinds: tuple[str, ...] = ("photo", "video", "gif")) -> int:
         """Queue every pending/failed item of the given kinds. Returns count."""
         items = await self._db.pending_media(kinds)
         for item in items:
@@ -82,23 +83,39 @@ class Downloader:
         try:
             folder = resolve_dest(dest, item["author_handle"])
             folder.mkdir(parents=True, exist_ok=True)
-            filename = render_filename(
-                settings.filename_pattern,
-                tweet_id=item["tweet_id"],
-                n=item["idx"],
-                ext=item["ext"],
-                account=item["author_handle"],
-                timestamp=item["created_timestamp"],
-            )
-            path = folder / filename
-            await self._limiter.run(self._fetch, item["url"], path)
+            if item["kind"] == "photo":
+                filename = render_filename(
+                    settings.filename_pattern,
+                    tweet_id=item["tweet_id"],
+                    n=item["idx"],
+                    ext=item["ext"],
+                    account=item["author_handle"],
+                    timestamp=item["created_timestamp"],
+                )
+                path = folder / filename
+                await self._limiter.run(self._fetch, item["url"], path)
+            else:
+                path = await self._download_video(item, folder)
             self._write_sidecar(path, item)
             await self._db.set_media_done(item["id"], str(path))
             LOG.info("Downloaded %s -> %s", item["url"], path)
+        except videos.VideoDownloadError as exc:
+            summary = summarise_error(f"Downloading video {label}", exc)
+            write_failure_detail(
+                f"video download {label}",
+                exc=exc,
+                tweet_url=item.get("post_url", ""),
+                media_url=item["url"],
+                account=item.get("author_handle", ""),
+                command=exc.command,
+                exit_code=exc.exit_code,
+                output=exc.output,
+            )
+            await self._db.set_media_failed(item["id"], summary)
         except Exception as exc:
             summary = summarise_error(f"Downloading {label}", exc)
             write_failure_detail(
-                f"image download {label}",
+                f"media download {label}",
                 exc=exc,
                 tweet_url=item.get("post_url", ""),
                 media_url=item["url"],
@@ -107,6 +124,26 @@ class Downloader:
             await self._db.set_media_failed(item["id"], summary)
         finally:
             self._events.publish("queue")
+
+    async def _download_video(self, item: dict, folder: Path) -> Path:
+        """Videos and gifs go through the fixed yt-dlp command framework."""
+        stem_name = render_filename(
+            settings.filename_pattern,
+            tweet_id=item["tweet_id"],
+            n=item["idx"],
+            ext="__EXT__",
+            account=item["author_handle"],
+            timestamp=item["created_timestamp"],
+        )
+        stem = stem_name.removesuffix(".__EXT__").replace("__EXT__", "")
+        async with self._limiter.slot():  # yt-dlp paces itself (-t sleep)
+            return await videos.download_video(
+                item["post_url"],
+                folder,
+                stem,
+                cookies.available_cookie("twitter"),
+                video_number=item.get("video_number") or 1,
+            )
 
     async def _fetch(self, url: str, path: Path) -> None:
         tmp = path.with_name(path.name + ".part")

@@ -28,7 +28,75 @@ body {
   position: sticky;
   top: 0;
   z-index: 10;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
+
+.topbar-actions { display: flex; gap: 0.5rem; align-items: center; }
+
+/* --- settings panel ---------------------------------------------------- */
+
+.settings-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  height: 100vh;
+  width: min(26rem, 92vw);
+  background: var(--charcoal);
+  box-shadow: -8px 0 32px rgb(0 0 0 / 0.5);
+  padding: 1.25rem;
+  transform: translateX(105%);
+  transition: transform 0.3s ease;
+  z-index: 50;
+  overflow-y: auto;
+}
+
+.settings-panel.open { transform: none; }
+
+.settings-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.settings-section {
+  color: var(--icy);
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin: 1rem 0 0.6rem;
+}
+
+.cookie-card {
+  background: var(--bg);
+  border-radius: var(--radius);
+  padding: 0.9rem 1rem;
+  margin-bottom: 0.9rem;
+}
+
+.cookie-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.cookie-label { color: var(--icy); font-weight: 600; }
+
+.cookie-status { font-size: 0.78rem; opacity: 0.8; }
+
+.cookie-ok { color: var(--aqua); opacity: 1; }
+
+.cookie-form { margin-top: 0.6rem; display: flex; flex-direction: column; gap: 0.5rem; }
+
+.cookie-form input[type="file"] { font-size: 0.8rem; color: var(--pale); }
+
+.cookie-actions { display: flex; gap: 0.4rem; }
+
+.cookie-hint { font-size: 0.75rem; opacity: 0.65; margin-top: 0.6rem; }
 
 .brand {
   color: var(--icy);

@@ -129,6 +129,62 @@ async def list_folders(request: Request):
     return HTMLResponse(options)
 
 
+def _cookies_response(request: Request, toast: dict | None = None):
+    from . import cookies
+
+    resp = templates.TemplateResponse(
+        request, "partials/cookies.html", {"slots": cookies.all_cookie_info()}
+    )
+    if toast:
+        resp.headers["HX-Trigger"] = json.dumps({"toast": toast})
+    return resp
+
+
+@router.get("/api/cookies", response_class=HTMLResponse)
+async def get_cookies(request: Request):
+    return _cookies_response(request)
+
+
+@router.post("/api/cookies/{slot}", response_class=HTMLResponse)
+async def upload_cookie(request: Request, slot: str):
+    from . import cookies
+
+    form = await request.form()
+    upload = form.get("file")
+    if upload is None or not getattr(upload, "filename", ""):
+        return _cookies_response(
+            request, {"message": "Choose a cookies.txt file first.", "level": "info"}
+        )
+    try:
+        content = (await upload.read()).decode("utf-8", errors="replace")
+        info = cookies.save_cookie(slot, content)
+    except cookies.CookieError as exc:
+        LOG.warning("Cookie upload to %s slot rejected: %s", slot, exc)
+        return _cookies_response(
+            request,
+            {"message": f"Cookie upload failed: {exc} — see the log file for full details.",
+             "level": "error"},
+        )
+    return _cookies_response(
+        request,
+        {"message": f"{info.label} cookies saved ({info.cookie_count} cookies).",
+         "level": "success"},
+    )
+
+
+@router.delete("/api/cookies/{slot}", response_class=HTMLResponse)
+async def remove_cookie(request: Request, slot: str):
+    from . import cookies
+
+    try:
+        cookies.delete_cookie(slot)
+    except cookies.CookieError as exc:
+        return _cookies_response(request, {"message": str(exc), "level": "error"})
+    return _cookies_response(
+        request, {"message": "Cookies deleted.", "level": "info"}
+    )
+
+
 @router.get("/api/events")
 async def sse_events(request: Request):
     broadcaster = request.app.state.broadcaster

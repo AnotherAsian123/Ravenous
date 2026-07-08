@@ -1,0 +1,31 @@
+{% for slot in slots %}
+<div class="cookie-card">
+  <div class="cookie-head">
+    <span class="cookie-label">{{ slot.label }}</span>
+    {% if slot.present %}
+    <span class="cookie-status cookie-ok">{{ slot.cookie_count }} cookies · uploaded {{ slot.uploaded_at }}</span>
+    {% else %}
+    <span class="cookie-status">not uploaded</span>
+    {% endif %}
+  </div>
+  <form class="cookie-form" hx-post="/api/cookies/{{ slot.slot }}"
+        hx-encoding="multipart/form-data" hx-target="#cookie-cards" hx-swap="innerHTML">
+    <input type="file" name="file" accept=".txt,text/plain">
+    <div class="cookie-actions">
+      <button type="submit" class="btn btn-ghost">Upload</button>
+      {% if slot.present %}
+      <button type="button" class="btn btn-ghost btn-danger"
+              hx-delete="/api/cookies/{{ slot.slot }}"
+              hx-target="#cookie-cards" hx-swap="innerHTML"
+              hx-confirm="Delete the stored {{ slot.label }} cookies?">Delete</button>
+      {% endif %}
+    </div>
+  </form>
+  {% if slot.slot == 'twitter' %}
+  <p class="cookie-hint">Needed for NSFW / age-restricted posts and watch mode. Export with a
+    &ldquo;cookies.txt&rdquo; browser extension while logged in to x.com.</p>
+  {% else %}
+  <p class="cookie-hint">Reserved slot so YouTube cookies are never mixed up with Twitter ones.</p>
+  {% endif %}
+</div>
+{% endfor %}

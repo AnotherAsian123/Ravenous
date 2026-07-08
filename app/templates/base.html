@@ -13,7 +13,22 @@
 <body>
   <header class="topbar">
     <h1 class="brand">Ravenous</h1>
+    <div class="topbar-actions">
+      <button class="btn btn-ghost" title="Settings"
+              onclick="document.getElementById('settings-panel').classList.toggle('open')">
+        &#9881; Settings
+      </button>
+    </div>
   </header>
+  <aside class="settings-panel" id="settings-panel">
+    <div class="settings-head">
+      <h2 class="queue-title">Settings</h2>
+      <button class="btn btn-ghost" title="Close"
+              onclick="document.getElementById('settings-panel').classList.remove('open')">&#10005;</button>
+    </div>
+    <h3 class="settings-section">Cookies</h3>
+    <div id="cookie-cards" hx-get="/api/cookies" hx-trigger="load"></div>
+  </aside>
   <main class="content">
     {% block content %}{% endblock %}
   </main>

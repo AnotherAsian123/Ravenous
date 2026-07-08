@@ -8,6 +8,8 @@ from .models import (
 )
 from .urls import extract_tweet_ids
 from .fxembed import FxEmbedResolver
+from .composite import CompositeResolver
+from .gallerydl import GalleryDlResolver
 
 __all__ = [
     "MediaItem",
@@ -18,4 +20,6 @@ __all__ = [
     "ResolverUnavailable",
     "extract_tweet_ids",
     "FxEmbedResolver",
+    "CompositeResolver",
+    "GalleryDlResolver",
 ]

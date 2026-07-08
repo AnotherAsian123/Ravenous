@@ -8,6 +8,7 @@ Retry-After) keep a self-hosted instance well under the radar.
 import asyncio
 import random
 import time
+from contextlib import asynccontextmanager
 
 
 class RetryableUpstream(Exception):
@@ -32,6 +33,12 @@ class RateLimiter:
             if wait > 0:
                 await asyncio.sleep(wait)
             self._last = time.monotonic()
+
+    @asynccontextmanager
+    async def slot(self):
+        """A bare concurrency slot, for tools that pace themselves (yt-dlp)."""
+        async with self._sem:
+            yield
 
     async def run(self, fn, *args, attempts: int = 4, **kwargs):
         """Run ``await fn(...)`` under the limiter.

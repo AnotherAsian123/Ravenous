@@ -6,13 +6,14 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from . import cookies
 from .config import settings
 from .db import Database
 from .downloader import Downloader
 from .events import Broadcaster
 from .logging_setup import LOG, setup_logging
 from .ratelimit import RateLimiter
-from .resolver import FxEmbedResolver
+from .resolver import CompositeResolver, FxEmbedResolver
 from .routes import router
 
 APP_DIR = Path(__file__).parent
@@ -26,7 +27,9 @@ async def lifespan(app: FastAPI):
 
     app.state.db = Database(settings.db_path)
     await app.state.db.connect()
-    app.state.resolver = FxEmbedResolver()
+    app.state.resolver = CompositeResolver(
+        FxEmbedResolver(), lambda: cookies.available_cookie("twitter")
+    )
     app.state.limiter = RateLimiter(max_concurrent=settings.max_concurrent)
     app.state.broadcaster = Broadcaster()
     app.state.downloader = Downloader(

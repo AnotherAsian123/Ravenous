@@ -116,7 +116,10 @@ class Database:
         marks = ",".join("?" * len(kinds))
         cur = await self._db.execute(
             f"""SELECT m.*, p.author_handle, p.author_name, p.text, p.created_at,
-                       p.created_timestamp, p.url AS post_url, p.raw_json
+                       p.created_timestamp, p.url AS post_url, p.raw_json,
+                       (SELECT COUNT(*) FROM media_items v
+                        WHERE v.tweet_id = m.tweet_id AND v.kind != 'photo'
+                          AND v.idx <= m.idx) AS video_number
                 FROM media_items m JOIN posts p ON p.tweet_id = m.tweet_id
                 WHERE m.status IN ('pending', 'failed') AND m.kind IN ({marks})
                 ORDER BY p.added_at, m.idx""",

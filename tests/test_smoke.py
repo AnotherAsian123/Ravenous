@@ -1,8 +1,3 @@
-import os
-
-os.environ.setdefault("CONFIG_DIR", "dev-config")
-os.environ.setdefault("DOWNLOADS_DIR", "dev-downloads")
-
 from fastapi.testclient import TestClient
 
 from app.main import app

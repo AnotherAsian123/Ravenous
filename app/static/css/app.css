@@ -186,6 +186,31 @@ body {
 
 .queue-empty { font-size: 0.9rem; opacity: 0.7; }
 
+.download-controls {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.download-controls input {
+  background: var(--charcoal);
+  border: 1px solid rgb(188 204 224 / 0.25);
+  border-radius: calc(var(--radius) - 4px);
+  color: var(--icy);
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  font-size: 0.85rem;
+  width: 15rem;
+  max-width: 55vw;
+  transition: border-color 0.2s ease;
+}
+
+.download-controls input:focus {
+  outline: none;
+  border-color: var(--sapphire);
+}
+
 .post-card {
   background: var(--charcoal);
   border-radius: var(--radius);

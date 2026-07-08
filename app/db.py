@@ -109,6 +109,43 @@ class Database:
         row = await cur.fetchone()
         return dict(row) if row else None
 
+    # -- media status ---------------------------------------------------------
+
+    async def pending_media(self, kinds: tuple[str, ...]) -> list[dict]:
+        """Pending/failed media of the given kinds, with post context."""
+        marks = ",".join("?" * len(kinds))
+        cur = await self._db.execute(
+            f"""SELECT m.*, p.author_handle, p.author_name, p.text, p.created_at,
+                       p.created_timestamp, p.url AS post_url, p.raw_json
+                FROM media_items m JOIN posts p ON p.tweet_id = m.tweet_id
+                WHERE m.status IN ('pending', 'failed') AND m.kind IN ({marks})
+                ORDER BY p.added_at, m.idx""",
+            kinds,
+        )
+        return [dict(r) for r in await cur.fetchall()]
+
+    async def set_media_status(self, media_id: int, status: str) -> None:
+        await self._db.execute(
+            "UPDATE media_items SET status = ? WHERE id = ?", (status, media_id)
+        )
+        await self._db.commit()
+
+    async def set_media_done(self, media_id: int, dest_path: str) -> None:
+        await self._db.execute(
+            """UPDATE media_items SET status = 'done', dest_path = ?,
+               error_summary = '', finished_at = datetime('now') WHERE id = ?""",
+            (dest_path, media_id),
+        )
+        await self._db.commit()
+
+    async def set_media_failed(self, media_id: int, summary: str) -> None:
+        await self._db.execute(
+            """UPDATE media_items SET status = 'failed', error_summary = ?,
+               finished_at = datetime('now') WHERE id = ?""",
+            (summary, media_id),
+        )
+        await self._db.commit()
+
     async def queue(self) -> list[dict]:
         """Posts newest-first, each with its media items in post order."""
         cur = await self._db.execute(

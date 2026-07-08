@@ -92,6 +92,43 @@ async def remove_from_queue(request: Request, tweet_id: str):
     return _queue_response(request, posts)
 
 
+@router.post("/api/download", response_class=HTMLResponse)
+async def download_all(request: Request, dest: str = Form("")):
+    state = request.app.state
+    try:
+        if dest.strip():
+            from .downloader import resolve_dest
+
+            resolve_dest(dest, "probe")  # traversal check before starting
+        count = await state.downloader.start_batch(dest=dest or None)
+    except ValueError as exc:
+        posts = await state.db.queue()
+        return _queue_response(
+            request, posts, {"message": str(exc).capitalize() + ".", "level": "error"}
+        )
+    toast = (
+        {"message": f"Downloading {count} item{'s' if count != 1 else ''}…", "level": "success"}
+        if count
+        else {"message": "Nothing pending to download.", "level": "info"}
+    )
+    posts = await state.db.queue()
+    return _queue_response(request, posts, toast)
+
+
+@router.get("/api/folders", response_class=HTMLResponse)
+async def list_folders(request: Request):
+    from .config import settings
+
+    base = settings.downloads_dir
+    names = sorted(
+        p.relative_to(base).as_posix()
+        for p in base.rglob("*")
+        if p.is_dir() and len(p.relative_to(base).parts) <= 2
+    ) if base.exists() else []
+    options = "".join(f'<option value="{n}"></option>' for n in names)
+    return HTMLResponse(options)
+
+
 @router.get("/api/events")
 async def sse_events(request: Request):
     broadcaster = request.app.state.broadcaster

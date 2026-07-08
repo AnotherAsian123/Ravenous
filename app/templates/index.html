@@ -29,6 +29,16 @@
 <section class="queue" id="queue" hx-ext="sse" sse-connect="/api/events">
   <div class="queue-head">
     <h2 class="queue-title">Queue</h2>
+    <form class="download-controls" hx-post="/api/download"
+          hx-target="#queue-body" hx-swap="innerHTML">
+      <input id="dest-input" name="dest" list="folder-options" autocomplete="off"
+             placeholder="folder (default: per account)">
+      <datalist id="folder-options" hx-get="/api/folders" hx-trigger="load"></datalist>
+      <button type="submit" class="btn btn-primary">
+        Download all
+        <span class="htmx-indicator spinner" aria-hidden="true"></span>
+      </button>
+    </form>
   </div>
   <div id="queue-body" hx-get="/api/queue" hx-trigger="load, sse:queue"></div>
 </section>

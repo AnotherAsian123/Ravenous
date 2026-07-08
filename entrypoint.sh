@@ -21,4 +21,4 @@ if [ "${YTDLP_AUTOUPDATE:-true}" = "true" ]; then
     pip install -q -U yt-dlp gallery-dl || echo "WARNING: yt-dlp/gallery-dl update failed, continuing with bundled versions"
 fi
 
-exec gosu "$PUID:$PGID" uvicorn app.main:app --host 0.0.0.0 --port 8080
+exec gosu "$PUID:$PGID" uvicorn app.main:app --host 0.0.0.0 --port 8080 --timeout-graceful-shutdown 5

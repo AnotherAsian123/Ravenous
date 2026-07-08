@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import re
 from pathlib import Path
 
 from fastapi import APIRouter, Form, Request
@@ -160,6 +161,117 @@ async def requeue_post(request: Request, tweet_id: str, q: str = Form("")):
     resp.headers["HX-Trigger"] = json.dumps(
         {"toast": {"message": "Moved back to the queue — press Download all when ready.",
                    "level": "success"}}
+    )
+    return resp
+
+
+_HANDLE_RE = re.compile(r"^@?([A-Za-z0-9_]{1,15})$")
+
+
+def _watch_response(request: Request, accounts: list[dict], toast: dict | None = None):
+    resp = templates.TemplateResponse(
+        request, "partials/watch.html", {"accounts": accounts}
+    )
+    if toast:
+        resp.headers["HX-Trigger"] = json.dumps({"toast": toast})
+    return resp
+
+
+@router.get("/api/watch", response_class=HTMLResponse)
+async def get_watch(request: Request):
+    return _watch_response(request, await request.app.state.db.watched_accounts())
+
+
+@router.post("/api/watch", response_class=HTMLResponse)
+async def add_watch(request: Request, handle: str = Form("")):
+    db = request.app.state.db
+    match = _HANDLE_RE.match(handle.strip())
+    if not match:
+        return _watch_response(
+            request, await db.watched_accounts(),
+            {"message": "That does not look like a valid @handle.", "level": "error"},
+        )
+    clean = match.group(1)
+    added = await db.add_watch(clean)
+    toast = (
+        {"message": f"Watching @{clean} — new posts appear in the next digest.", "level": "success"}
+        if added else {"message": f"@{clean} is already watched.", "level": "info"}
+    )
+    return _watch_response(request, await db.watched_accounts(), toast)
+
+
+@router.delete("/api/watch/{handle}", response_class=HTMLResponse)
+async def remove_watch(request: Request, handle: str):
+    db = request.app.state.db
+    await db.remove_watch(handle)
+    request.app.state.broadcaster.publish("digest")
+    return _watch_response(
+        request, await db.watched_accounts(),
+        {"message": f"Stopped watching @{handle}.", "level": "info"},
+    )
+
+
+@router.post("/api/watch/fetch", response_class=HTMLResponse)
+async def fetch_watch_now(request: Request):
+    state = request.app.state
+    asyncio.create_task(state.watcher.fetch_all())
+    return _watch_response(
+        request, await state.db.watched_accounts(),
+        {"message": "Watch fetch started — you'll get a notification when it finishes.",
+         "level": "info"},
+    )
+
+
+@router.get("/api/digest", response_class=HTMLResponse)
+async def get_digest(request: Request):
+    items = await request.app.state.db.digest()
+    watched = await request.app.state.db.watched_accounts()
+    days: dict[str, dict[str, list[dict]]] = {}
+    for item in items:
+        days.setdefault(item["fetched_date"], {}).setdefault(item["handle"], []).append(item)
+    from . import cookies
+
+    return templates.TemplateResponse(
+        request, "partials/digest.html",
+        {
+            "days": days,
+            "watched": watched,
+            "has_cookies": cookies.available_cookie("twitter") is not None,
+        },
+    )
+
+
+@router.post("/api/digest/queue", response_class=HTMLResponse)
+async def queue_digest_items(request: Request):
+    state = request.app.state
+    form = await request.form()
+    item_ids = [int(v) for v in form.getlist("ids")]
+    if not item_ids:
+        resp = await get_digest(request)
+        resp.headers["HX-Trigger"] = json.dumps(
+            {"toast": {"message": "Select some tiles first.", "level": "info"}}
+        )
+        return resp
+
+    tweet_ids = await state.db.digest_tweet_ids(item_ids)
+    added = failed = 0
+    for tweet_id in tweet_ids:
+        try:
+            post = await state.limiter.run(state.resolver.resolve, tweet_id)
+            if post.media and await state.db.add_post(post):
+                added += 1
+        except ResolverError:
+            failed += 1
+            LOG.warning("Digest queue failed for %s", tweet_id, exc_info=True)
+    await state.db.mark_digest_queued(tweet_ids)
+    state.broadcaster.publish("queue")
+
+    message = f"Queued {added} post{'s' if added != 1 else ''} for download."
+    if failed:
+        message += f" {failed} failed — see the log file for full details."
+    resp = await get_digest(request)
+    resp.headers["HX-Trigger"] = json.dumps(
+        {"toast": {"message": message, "level": "error" if failed and not added else "success"}}
     )
     return resp
 

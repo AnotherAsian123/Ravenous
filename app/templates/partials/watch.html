@@ -1,0 +1,20 @@
+<form class="watch-add" hx-post="/api/watch" hx-target="#watch-panel" hx-swap="innerHTML">
+  <input name="handle" placeholder="@handle" autocomplete="off">
+  <button type="submit" class="btn btn-ghost">Watch</button>
+</form>
+{% if accounts %}
+<ul class="watch-list">
+  {% for account in accounts %}
+  <li class="watch-row">
+    <a href="https://x.com/{{ account.handle }}" target="_blank" rel="noopener">@{{ account.handle }}</a>
+    <button class="btn btn-ghost btn-danger" title="Stop watching"
+            hx-delete="/api/watch/{{ account.handle }}"
+            hx-target="#watch-panel" hx-swap="innerHTML">&#10005;</button>
+  </li>
+  {% endfor %}
+</ul>
+<button class="btn btn-ghost watch-fetch" hx-post="/api/watch/fetch"
+        hx-target="#watch-panel" hx-swap="innerHTML">Fetch now</button>
+{% else %}
+<p class="cookie-hint">No watched accounts. New posts from watched accounts appear in the daily Digest as thumbnails — you choose what to download.</p>
+{% endif %}

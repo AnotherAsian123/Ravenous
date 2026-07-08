@@ -39,6 +39,8 @@
     </div>
     <h3 class="settings-section">Cookies</h3>
     <div id="cookie-cards" hx-get="/api/cookies" hx-trigger="load"></div>
+    <h3 class="settings-section">Watched accounts</h3>
+    <div id="watch-panel" hx-get="/api/watch" hx-trigger="load"></div>
   </aside>
   <main class="content">
     {% block content %}{% endblock %}

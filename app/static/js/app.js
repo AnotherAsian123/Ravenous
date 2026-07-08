@@ -4,6 +4,9 @@ const events = new EventSource("/api/events");
 events.addEventListener("queue", () => {
   document.body.dispatchEvent(new Event("sse-queue"));
 });
+events.addEventListener("digest", () => {
+  document.body.dispatchEvent(new Event("sse-digest"));
+});
 events.addEventListener("job", (e) => {
   document.body.dispatchEvent(new Event("sse-job"));
   try {

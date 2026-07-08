@@ -29,6 +29,7 @@
 <section class="queue" x-data="{ tab: 'queue' }">
   <div class="tab-bar">
     <button class="tab" :class="{ active: tab === 'queue' }" @click="tab = 'queue'">Queue</button>
+    <button class="tab" :class="{ active: tab === 'digest' }" @click="tab = 'digest'">Digest</button>
     <button class="tab" :class="{ active: tab === 'history' }" @click="tab = 'history'">History</button>
   </div>
 
@@ -47,6 +48,13 @@
       </form>
     </div>
     <div id="queue-body" hx-get="/api/queue" hx-trigger="load, sse-queue from:body"></div>
+  </div>
+
+  <div x-show="tab === 'digest'" x-cloak>
+    <div class="queue-head">
+      <h2 class="queue-title">Daily digest</h2>
+    </div>
+    <div id="digest-body" hx-get="/api/digest" hx-trigger="load, sse-digest from:body"></div>
   </div>
 
   <div x-show="tab === 'history'" x-cloak>

@@ -43,6 +43,26 @@ CREATE TABLE IF NOT EXISTS media_items (
     UNIQUE (tweet_id, idx)
 );
 
+CREATE TABLE IF NOT EXISTS watched_accounts (
+    handle TEXT PRIMARY KEY,
+    added_at TEXT NOT NULL DEFAULT (datetime('now')),
+    last_tweet_id TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS digest_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    handle TEXT NOT NULL,
+    tweet_id TEXT NOT NULL,
+    idx INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    thumb_path TEXT NOT NULL DEFAULT '',
+    preview_url TEXT NOT NULL DEFAULT '',
+    tweet_url TEXT NOT NULL DEFAULT '',
+    fetched_date TEXT NOT NULL,
+    queued INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (tweet_id, idx)
+);
+
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL,
@@ -222,6 +242,80 @@ class Database:
             (tweet_id,),
         )
         await self._db.commit()
+
+    # -- watch mode -------------------------------------------------------------
+
+    async def watched_accounts(self) -> list[dict]:
+        cur = await self._db.execute(
+            "SELECT * FROM watched_accounts ORDER BY handle COLLATE NOCASE"
+        )
+        return [dict(r) for r in await cur.fetchall()]
+
+    async def add_watch(self, handle: str) -> bool:
+        cur = await self._db.execute(
+            "INSERT OR IGNORE INTO watched_accounts (handle) VALUES (?)", (handle,)
+        )
+        await self._db.commit()
+        return cur.rowcount > 0
+
+    async def remove_watch(self, handle: str) -> None:
+        await self._db.execute("DELETE FROM watched_accounts WHERE handle = ?", (handle,))
+        await self._db.execute("DELETE FROM digest_items WHERE handle = ?", (handle,))
+        await self._db.commit()
+
+    async def set_last_tweet(self, handle: str, tweet_id: str) -> None:
+        await self._db.execute(
+            "UPDATE watched_accounts SET last_tweet_id = ? WHERE handle = ?",
+            (tweet_id, handle),
+        )
+        await self._db.commit()
+
+    async def add_digest_item(self, **fields) -> bool:
+        cur = await self._db.execute(
+            """INSERT OR IGNORE INTO digest_items
+               (handle, tweet_id, idx, kind, thumb_path, preview_url, tweet_url, fetched_date)
+               VALUES (:handle, :tweet_id, :idx, :kind, :thumb_path, :preview_url,
+                       :tweet_url, :fetched_date)""",
+            fields,
+        )
+        await self._db.commit()
+        return cur.rowcount > 0
+
+    async def digest(self) -> list[dict]:
+        cur = await self._db.execute(
+            """SELECT * FROM digest_items
+               ORDER BY fetched_date DESC, handle COLLATE NOCASE, tweet_id DESC, idx"""
+        )
+        return [dict(r) for r in await cur.fetchall()]
+
+    async def digest_tweet_ids(self, item_ids: list[int]) -> list[str]:
+        marks = ",".join("?" * len(item_ids))
+        cur = await self._db.execute(
+            f"SELECT DISTINCT tweet_id FROM digest_items WHERE id IN ({marks})",
+            item_ids,
+        )
+        return [r["tweet_id"] for r in await cur.fetchall()]
+
+    async def mark_digest_queued(self, tweet_ids: list[str]) -> None:
+        marks = ",".join("?" * len(tweet_ids))
+        await self._db.execute(
+            f"UPDATE digest_items SET queued = 1 WHERE tweet_id IN ({marks})",
+            tweet_ids,
+        )
+        await self._db.commit()
+
+    async def prune_digest(self, cutoff_date: str) -> list[str]:
+        """Remove digest rows older than the cutoff; returns their thumb paths."""
+        cur = await self._db.execute(
+            "SELECT thumb_path FROM digest_items WHERE fetched_date < ? AND thumb_path != ''",
+            (cutoff_date,),
+        )
+        paths = [r["thumb_path"] for r in await cur.fetchall()]
+        await self._db.execute(
+            "DELETE FROM digest_items WHERE fetched_date < ?", (cutoff_date,)
+        )
+        await self._db.commit()
+        return paths
 
     # -- jobs / notifications --------------------------------------------------
 

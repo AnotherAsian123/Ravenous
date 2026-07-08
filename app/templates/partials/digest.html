@@ -1,0 +1,65 @@
+{% if not watched %}
+<p class="queue-empty">No watched accounts yet — add some in Settings &rarr; Watched accounts.</p>
+{% elif not has_cookies %}
+<p class="queue-empty">Watch mode needs Twitter cookies — upload them in Settings &rarr; Cookies.</p>
+{% elif not days %}
+<p class="queue-empty">Nothing fetched yet. The digest updates daily, or press &ldquo;Fetch now&rdquo; in Settings.</p>
+{% else %}
+<form id="digest-form" x-data="{ selected: 0, lightbox: null }"
+      hx-post="/api/digest/queue" hx-target="#digest-body" hx-swap="innerHTML"
+      @change="selected = $el.querySelectorAll('input[name=ids]:checked').length">
+  <div class="digest-toolbar">
+    <span class="digest-count" x-text="selected + ' selected'"></span>
+    <button type="submit" class="btn btn-primary" :disabled="selected === 0">
+      Queue selected
+      <span class="htmx-indicator spinner" aria-hidden="true"></span>
+    </button>
+  </div>
+
+  {% for date, accounts in days.items() %}
+  <section class="digest-day">
+    <h3 class="digest-date">{{ date }}</h3>
+    {% for handle, items in accounts.items() %}
+    <div class="digest-account">
+      <h4 class="digest-handle">
+        <a href="https://x.com/{{ handle }}" target="_blank" rel="noopener">@{{ handle }}</a>
+        <span class="digest-n">{{ items | length }} item{{ 's' if items | length != 1 }}</span>
+      </h4>
+      <div class="digest-grid">
+        {% for item in items %}
+        <div class="tile {% if item.queued %}tile-queued{% endif %}">
+          <label class="tile-check">
+            <input type="checkbox" name="ids" value="{{ item.id }}" {% if item.queued %}disabled{% endif %}>
+          </label>
+          {% if item.kind == 'photo' and item.thumb_path %}
+          <img class="tile-img" src="/thumbs/{{ item.thumb_path }}" alt="@{{ handle }} media" loading="lazy"
+               @click="lightbox = { url: '{{ item.preview_url }}', handle: '{{ handle }}', link: '{{ item.tweet_url }}' }">
+          {% else %}
+          <a class="tile-img tile-video" href="{{ item.tweet_url }}" target="_blank" rel="noopener"
+             title="Video — open post to preview">
+            <span class="media-play">&#9654;</span>
+          </a>
+          {% endif %}
+          {% if item.queued %}<span class="tile-flag">queued</span>{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </section>
+  {% endfor %}
+
+  <template x-if="lightbox">
+    <div class="lightbox" @click.self="lightbox = null">
+      <div class="lightbox-inner">
+        <img :src="lightbox.url" alt="preview">
+        <div class="lightbox-bar">
+          <span x-text="'@' + lightbox.handle"></span>
+          <a class="btn btn-ghost" :href="lightbox.link" target="_blank" rel="noopener">Open post</a>
+          <button type="button" class="btn btn-ghost" @click="lightbox = null">Close</button>
+        </div>
+      </div>
+    </div>
+  </template>
+</form>
+{% endif %}

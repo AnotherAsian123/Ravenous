@@ -42,7 +42,20 @@ CREATE TABLE IF NOT EXISTS media_items (
     finished_at TEXT,
     UNIQUE (tweet_id, idx)
 );
+
+CREATE TABLE IF NOT EXISTS jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    label TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'running',
+    detail TEXT NOT NULL DEFAULT '',
+    started_at TEXT NOT NULL DEFAULT (datetime('now')),
+    finished_at TEXT,
+    seen INTEGER NOT NULL DEFAULT 0
+);
 """
+
+JOBS_CAP = 500
 
 
 class Database:
@@ -149,12 +162,7 @@ class Database:
         )
         await self._db.commit()
 
-    async def queue(self) -> list[dict]:
-        """Posts newest-first, each with its media items in post order."""
-        cur = await self._db.execute(
-            "SELECT * FROM posts ORDER BY added_at DESC, tweet_id DESC"
-        )
-        posts = [dict(r) for r in await cur.fetchall()]
+    async def _attach_media(self, posts: list[dict]) -> list[dict]:
         for post in posts:
             cur = await self._db.execute(
                 "SELECT * FROM media_items WHERE tweet_id = ? ORDER BY idx",
@@ -162,3 +170,107 @@ class Database:
             )
             post["media"] = [dict(r) for r in await cur.fetchall()]
         return posts
+
+    async def queue(self) -> list[dict]:
+        """Posts with work left (any media not done), newest-first."""
+        cur = await self._db.execute(
+            """SELECT * FROM posts WHERE tweet_id IN
+                 (SELECT DISTINCT tweet_id FROM media_items WHERE status != 'done')
+               ORDER BY added_at DESC, tweet_id DESC"""
+        )
+        return await self._attach_media([dict(r) for r in await cur.fetchall()])
+
+    async def history(self, search: str = "") -> list[dict]:
+        """Fully downloaded posts, most recently finished first."""
+        like = f"%{search.strip()}%"
+        cur = await self._db.execute(
+            """SELECT p.*, (SELECT MAX(m.finished_at) FROM media_items m
+                            WHERE m.tweet_id = p.tweet_id) AS downloaded_at
+               FROM posts p
+               WHERE NOT EXISTS (SELECT 1 FROM media_items m
+                                 WHERE m.tweet_id = p.tweet_id AND m.status != 'done')
+                 AND EXISTS (SELECT 1 FROM media_items m WHERE m.tweet_id = p.tweet_id)
+                 AND (? = '%%' OR p.author_handle LIKE ? OR p.author_name LIKE ?
+                      OR p.text LIKE ? OR p.tweet_id LIKE ?)
+               ORDER BY downloaded_at DESC, p.tweet_id DESC""",
+            (like, like, like, like, like),
+        )
+        return await self._attach_media([dict(r) for r in await cur.fetchall()])
+
+    async def post_state(self, tweet_id: str) -> dict | None:
+        """For dedupe messages: is this post fully downloaded, and when?"""
+        cur = await self._db.execute(
+            """SELECT COUNT(*) AS total,
+                      SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS done,
+                      MAX(finished_at) AS finished_at
+               FROM media_items WHERE tweet_id = ?""",
+            (tweet_id,),
+        )
+        row = await cur.fetchone()
+        if row is None or row["total"] == 0:
+            return None
+        return {
+            "all_done": row["done"] == row["total"],
+            "finished_at": row["finished_at"] or "",
+        }
+
+    async def requeue_post(self, tweet_id: str) -> None:
+        """Reset a post's media to pending (re-download from History)."""
+        await self._db.execute(
+            """UPDATE media_items SET status = 'pending', error_summary = '',
+               finished_at = NULL WHERE tweet_id = ?""",
+            (tweet_id,),
+        )
+        await self._db.commit()
+
+    # -- jobs / notifications --------------------------------------------------
+
+    async def create_job(self, kind: str, label: str) -> int:
+        cur = await self._db.execute(
+            "INSERT INTO jobs (kind, label) VALUES (?, ?)", (kind, label)
+        )
+        await self._db.commit()
+        return cur.lastrowid
+
+    async def finish_job(self, job_id: int, status: str, detail: str) -> dict:
+        await self._db.execute(
+            """UPDATE jobs SET status = ?, detail = ?, finished_at = datetime('now')
+               WHERE id = ?""",
+            (status, detail, job_id),
+        )
+        await self._db.execute(
+            "DELETE FROM jobs WHERE id NOT IN (SELECT id FROM jobs ORDER BY id DESC LIMIT ?)",
+            (JOBS_CAP,),
+        )
+        await self._db.commit()
+        cur = await self._db.execute("SELECT * FROM jobs WHERE id = ?", (job_id,))
+        return dict(await cur.fetchone())
+
+    async def jobs(self, limit: int = 30) -> list[dict]:
+        cur = await self._db.execute(
+            "SELECT * FROM jobs WHERE finished_at IS NOT NULL ORDER BY id DESC LIMIT ?",
+            (limit,),
+        )
+        return [dict(r) for r in await cur.fetchall()]
+
+    async def unseen_jobs(self) -> int:
+        cur = await self._db.execute(
+            "SELECT COUNT(*) AS n FROM jobs WHERE finished_at IS NOT NULL AND seen = 0"
+        )
+        return (await cur.fetchone())["n"]
+
+    async def mark_jobs_seen(self) -> None:
+        await self._db.execute("UPDATE jobs SET seen = 1 WHERE finished_at IS NOT NULL")
+        await self._db.commit()
+
+    async def batch_outcome(self, media_ids: list[int]) -> tuple[int, int]:
+        """(done, failed) counts for a finished batch."""
+        marks = ",".join("?" * len(media_ids))
+        cur = await self._db.execute(
+            f"""SELECT SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS done,
+                       SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed
+                FROM media_items WHERE id IN ({marks})""",
+            media_ids,
+        )
+        row = await cur.fetchone()
+        return int(row["done"] or 0), int(row["failed"] or 0)

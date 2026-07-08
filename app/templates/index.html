@@ -26,21 +26,38 @@
   </form>
 </section>
 
-<section class="queue" id="queue" hx-ext="sse" sse-connect="/api/events">
-  <div class="queue-head">
-    <h2 class="queue-title">Queue</h2>
-    <form class="download-controls" hx-post="/api/download"
-          hx-target="#queue-body" hx-swap="innerHTML">
-      <input id="dest-input" name="dest" list="folder-options" autocomplete="off"
-             placeholder="folder (default: per account)">
-      <datalist id="folder-options" hx-get="/api/folders" hx-trigger="load"></datalist>
-      <button type="submit" class="btn btn-primary">
-        Download all
-        <span class="htmx-indicator spinner" aria-hidden="true"></span>
-      </button>
-    </form>
+<section class="queue" x-data="{ tab: 'queue' }">
+  <div class="tab-bar">
+    <button class="tab" :class="{ active: tab === 'queue' }" @click="tab = 'queue'">Queue</button>
+    <button class="tab" :class="{ active: tab === 'history' }" @click="tab = 'history'">History</button>
   </div>
-  <div id="queue-body" hx-get="/api/queue" hx-trigger="load, sse:queue"></div>
+
+  <div x-show="tab === 'queue'">
+    <div class="queue-head">
+      <h2 class="queue-title">Queue</h2>
+      <form class="download-controls" hx-post="/api/download"
+            hx-target="#queue-body" hx-swap="innerHTML">
+        <input id="dest-input" name="dest" list="folder-options" autocomplete="off"
+               placeholder="folder (default: per account)">
+        <datalist id="folder-options" hx-get="/api/folders" hx-trigger="load"></datalist>
+        <button type="submit" class="btn btn-primary">
+          Download all
+          <span class="htmx-indicator spinner" aria-hidden="true"></span>
+        </button>
+      </form>
+    </div>
+    <div id="queue-body" hx-get="/api/queue" hx-trigger="load, sse-queue from:body"></div>
+  </div>
+
+  <div x-show="tab === 'history'" x-cloak>
+    <div class="queue-head">
+      <h2 class="queue-title">History</h2>
+      <input class="history-search" type="search" name="q" placeholder="search account, text, or post id"
+             hx-get="/api/history" hx-target="#history-body" hx-swap="innerHTML"
+             hx-trigger="input changed delay:300ms, search">
+    </div>
+    <div id="history-body" hx-get="/api/history" hx-trigger="load, sse-queue from:body"></div>
+  </div>
 </section>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>

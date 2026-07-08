@@ -42,7 +42,8 @@ async def ingest(request: Request, text: str = Form(""), thread_mode: bool = For
             {"message": "No post links found in that text.", "level": "info"},
         )
 
-    added = duplicates = no_media = 0
+    added = duplicates = no_media = downloaded = 0
+    downloaded_when = ""
     errors: list[str] = []
     for tweet_id in tweet_ids:
         try:
@@ -62,6 +63,11 @@ async def ingest(request: Request, text: str = Form(""), thread_mode: bool = For
                 continue
             if await state.db.add_post(post):
                 added += 1
+                continue
+            state_info = await state.db.post_state(post.tweet_id)
+            if state_info and state_info["all_done"]:
+                downloaded += 1
+                downloaded_when = state_info["finished_at"]
             else:
                 duplicates += 1
 
@@ -72,6 +78,11 @@ async def ingest(request: Request, text: str = Form(""), thread_mode: bool = For
         parts.append(f"Added {added} post{'s' if added != 1 else ''} to the queue.")
     if duplicates:
         parts.append(f"{duplicates} already queued.")
+    if downloaded:
+        parts.append(
+            f"{downloaded} already downloaded (on {downloaded_when}) — "
+            f"use History &rarr; Download again to redo."
+        )
     if no_media:
         parts.append(f"{no_media} had no media.")
     level = "success" if added else "info"
@@ -127,6 +138,46 @@ async def list_folders(request: Request):
     ) if base.exists() else []
     options = "".join(f'<option value="{n}"></option>' for n in names)
     return HTMLResponse(options)
+
+
+@router.get("/api/history", response_class=HTMLResponse)
+async def get_history(request: Request, q: str = ""):
+    posts = await request.app.state.db.history(q)
+    return templates.TemplateResponse(
+        request, "partials/history.html", {"posts": posts, "q": q}
+    )
+
+
+@router.post("/api/history/{tweet_id}/requeue", response_class=HTMLResponse)
+async def requeue_post(request: Request, tweet_id: str, q: str = Form("")):
+    state = request.app.state
+    await state.db.requeue_post(tweet_id)
+    state.broadcaster.publish("queue")
+    posts = await state.db.history(q)
+    resp = templates.TemplateResponse(
+        request, "partials/history.html", {"posts": posts, "q": q}
+    )
+    resp.headers["HX-Trigger"] = json.dumps(
+        {"toast": {"message": "Moved back to the queue — press Download all when ready.",
+                   "level": "success"}}
+    )
+    return resp
+
+
+@router.get("/api/notifications", response_class=HTMLResponse)
+async def get_notifications(request: Request):
+    db = request.app.state.db
+    jobs = await db.jobs()
+    await db.mark_jobs_seen()
+    return templates.TemplateResponse(request, "partials/notifications.html", {"jobs": jobs})
+
+
+@router.get("/api/notifications/badge", response_class=HTMLResponse)
+async def notifications_badge(request: Request):
+    count = await request.app.state.db.unseen_jobs()
+    if count == 0:
+        return HTMLResponse("")
+    return HTMLResponse(f'<span class="bell-badge">{count}</span>')
 
 
 def _cookies_response(request: Request, toast: dict | None = None):

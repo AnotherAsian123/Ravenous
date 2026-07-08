@@ -1,0 +1,110 @@
+from test_download import PNG_BYTES, wait_for_batch
+from test_queue_api import FakeResolver, make_post
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import settings
+from app.main import app
+
+
+@pytest.fixture
+def client():
+    for suffix in ("", "-wal", "-shm"):
+        (settings.db_path.parent / (settings.db_path.name + suffix)).unlink(missing_ok=True)
+    with TestClient(app) as c:
+        fake = FakeResolver()
+        app.state.resolver = fake
+        c.fake = fake
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if "brokentweet" in str(request.url):
+                return httpx.Response(404, text="gone")
+            return httpx.Response(200, content=PNG_BYTES)
+
+        app.state.downloader._client = httpx.AsyncClient(
+            transport=httpx.MockTransport(handler)
+        )
+        yield c
+
+
+def finish_a_download(client, tweet_id="500", handle="historian"):
+    client.fake.posts[tweet_id] = make_post(tweet_id, handle=handle)
+    client.post("/api/ingest", data={"text": f"https://x.com/{handle}/status/{tweet_id}"})
+    client.post("/api/download", data={"dest": ""})
+    wait_for_batch(client)
+
+
+def test_done_post_moves_from_queue_to_history(client):
+    finish_a_download(client)
+    assert "Nothing queued yet" in client.get("/api/queue").text
+    history = client.get("/api/history").text
+    assert "@historian" in history
+    assert "downloaded" in history
+
+
+def test_history_search(client):
+    finish_a_download(client, "501", "alice")
+    finish_a_download(client, "502", "bob")
+    assert "@alice" in client.get("/api/history?q=alice").text
+    assert "@bob" not in client.get("/api/history?q=alice").text
+    assert "No matches" in client.get("/api/history?q=zzz").text
+
+
+def test_reingest_of_downloaded_post_mentions_history(client):
+    finish_a_download(client, "503", "keeper")
+    resp = client.post(
+        "/api/ingest", data={"text": "https://x.com/keeper/status/503"}
+    )
+    assert "already downloaded" in resp.headers["HX-Trigger"]
+
+
+def test_download_again_requeues(client):
+    finish_a_download(client, "504", "again")
+    client.post("/api/history/504/requeue", data={"q": ""})
+    queue = client.get("/api/queue").text
+    assert "@again" in queue and "status-pending" in queue
+
+
+def wait_for_badge(client, timeout: float = 5.0) -> str:
+    import time
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        badge = client.get("/api/notifications/badge").text
+        if badge:
+            return badge
+        time.sleep(0.05)
+    raise AssertionError("no notification badge appeared")
+
+
+def test_successful_batch_creates_seen_notification_flow(client):
+    finish_a_download(client, "505")
+    badge = wait_for_badge(client)  # job supervisor finishes just after items
+    assert "bell-badge" in badge  # unseen job
+
+    notifications = client.get("/api/notifications").text
+    assert "Batch download" in notifications
+    assert "1 downloaded" in notifications
+
+    assert client.get("/api/notifications/badge").text == ""  # now seen
+
+
+def test_failed_batch_notification_and_requeue_via_download_all(client):
+    post = make_post("506", handle="tester")
+    object.__setattr__(post.media[0], "url",
+                       "https://pbs.twimg.com/media/brokentweet?format=jpg&name=orig")
+    client.fake.posts["506"] = post
+    client.post("/api/ingest", data={"text": "https://x.com/tester/status/506"})
+    client.post("/api/download", data={"dest": ""})
+    wait_for_batch(client)
+
+    notifications = client.get("/api/notifications").text
+    assert "1 failed" in notifications
+    assert "log file" in notifications
+
+    # failed items stay in the queue and are picked up by the next batch
+    assert "status-failed" in client.get("/api/queue").text
+    resp = client.post("/api/download", data={"dest": ""})
+    assert "Downloading 1 item" in resp.headers["HX-Trigger"]

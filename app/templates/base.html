@@ -7,13 +7,24 @@
   <meta name="theme-color" content="#344055">
   <link rel="stylesheet" href="/static/css/app.css">
   <script src="/static/js/htmx.min.js"></script>
-  <script src="/static/js/htmx-sse.min.js"></script>
   <script defer src="/static/js/alpine.min.js"></script>
+  <style>[x-cloak] { display: none !important; }</style>
 </head>
 <body>
   <header class="topbar">
     <h1 class="brand">Ravenous</h1>
     <div class="topbar-actions">
+      <div class="bell-wrap">
+        <button class="btn btn-ghost bell-btn" title="Job notifications"
+                onclick="toggleBell()">
+          &#128276;
+          <span id="bell-badge-slot" hx-get="/api/notifications/badge"
+                hx-trigger="load, sse-job from:body" hx-swap="innerHTML"></span>
+        </button>
+        <div class="bell-dropdown" id="bell-dropdown">
+          <div id="bell-list"></div>
+        </div>
+      </div>
       <button class="btn btn-ghost" title="Settings"
               onclick="document.getElementById('settings-panel').classList.toggle('open')">
         &#9881; Settings

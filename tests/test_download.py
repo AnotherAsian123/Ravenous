@@ -102,7 +102,8 @@ def test_batch_download_lands_files_and_sidecars(client):
     assert "Downloading 2 items" in resp.headers["HX-Trigger"]
 
     html = wait_for_batch(client)
-    assert html.count("status-done") == 2
+    assert "Nothing queued yet" in html  # done posts move to History
+    assert "@tester" in client.get("/api/history").text
 
     folder = settings.downloads_dir / "tester"
     for n in (1, 2):

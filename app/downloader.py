@@ -69,14 +69,44 @@ class Downloader:
                           kinds: tuple[str, ...] = ("photo", "video", "gif")) -> int:
         """Queue every pending/failed item of the given kinds. Returns count."""
         items = await self._db.pending_media(kinds)
+        if not items:
+            return 0
         for item in items:
             await self._db.set_media_status(item["id"], "downloading")
         self._events.publish("queue")
+        job_id = await self._db.create_job(
+            "download", f"Batch download ({len(items)} item{'s' if len(items) != 1 else ''})"
+        )
+        item_tasks = []
         for item in items:
             task = asyncio.create_task(self._download_item(item, dest))
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
+            item_tasks.append(task)
+        supervisor = asyncio.create_task(
+            self._finish_batch(job_id, [i["id"] for i in items], item_tasks)
+        )
+        self._tasks.add(supervisor)
+        supervisor.add_done_callback(self._tasks.discard)
         return len(items)
+
+    async def _finish_batch(self, job_id: int, media_ids: list[int],
+                            item_tasks: list[asyncio.Task]) -> None:
+        await asyncio.gather(*item_tasks, return_exceptions=True)
+        done, failed = await self._db.batch_outcome(media_ids)
+        if failed == 0:
+            status = "success"
+        elif done == 0:
+            status = "failed"
+        else:
+            status = "partial"
+        detail = f"{done} downloaded" + (f", {failed} failed" if failed else "")
+        job = await self._db.finish_job(job_id, status, detail)
+        self._events.publish("job", json.dumps({
+            "label": job["label"],
+            "status": job["status"],
+            "detail": job["detail"],
+        }))
 
     async def _download_item(self, item: dict, dest: str | None) -> None:
         label = f"{item['tweet_id']}_{item['idx']}.{item['ext']}"

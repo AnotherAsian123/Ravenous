@@ -7,7 +7,12 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from .config import settings
+from .db import Database
+from .events import Broadcaster
 from .logging_setup import LOG, setup_logging
+from .ratelimit import RateLimiter
+from .resolver import FxEmbedResolver
+from .routes import router
 
 APP_DIR = Path(__file__).parent
 
@@ -17,12 +22,23 @@ async def lifespan(app: FastAPI):
     settings.ensure_dirs()
     setup_logging(settings.logs_dir)
     LOG.info("Ravenous starting: config=%s downloads=%s", settings.config_dir, settings.downloads_dir)
+
+    app.state.db = Database(settings.db_path)
+    await app.state.db.connect()
+    app.state.resolver = FxEmbedResolver()
+    app.state.limiter = RateLimiter(max_concurrent=settings.max_concurrent)
+    app.state.broadcaster = Broadcaster()
+
     yield
+
+    await app.state.resolver.aclose()
+    await app.state.db.close()
     LOG.info("Ravenous shutting down")
 
 
 app = FastAPI(title="Ravenous", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
+app.include_router(router)
 templates = Jinja2Templates(directory=APP_DIR / "templates")
 
 

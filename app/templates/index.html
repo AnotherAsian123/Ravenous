@@ -1,13 +1,38 @@
 {% extends "base.html" %}
 
 {% block content %}
-<section class="dropzone" id="dropzone">
+<section class="dropzone" id="dropzone"
+         ondragover="event.preventDefault(); this.classList.add('dragover')"
+         ondragleave="this.classList.remove('dragover')"
+         ondrop="handleDrop(event)"
+         onclick="document.getElementById('ingest-text').focus()">
   <p class="dropzone-title">Drop a Twitter / X post link here</p>
-  <p class="dropzone-hint">or paste a link anywhere on this page</p>
+  <p class="dropzone-hint">or paste links below — several at once is fine</p>
+  <form id="ingest-form" class="ingest-form"
+        hx-post="/api/ingest" hx-target="#queue-body" hx-swap="innerHTML"
+        hx-on::after-request="if(event.detail.successful) this.reset()">
+    <textarea id="ingest-text" name="text" rows="2"
+              placeholder="https://x.com/&hellip;/status/&hellip;"
+              onpaste="setTimeout(() => maybeAutoSubmit(this), 50)"></textarea>
+    <div class="ingest-controls">
+      <label class="thread-toggle" title="Also grab the author's own replies in this thread">
+        <input type="checkbox" name="thread_mode" value="true"> Thread mode
+      </label>
+      <button type="submit" class="btn btn-primary">
+        Add to queue
+        <span class="htmx-indicator spinner" aria-hidden="true"></span>
+      </button>
+    </div>
+  </form>
 </section>
 
-<section class="queue" id="queue">
-  <h2 class="queue-title">Queue</h2>
-  <p class="queue-empty">Nothing queued yet.</p>
+<section class="queue" id="queue" hx-ext="sse" sse-connect="/api/events">
+  <div class="queue-head">
+    <h2 class="queue-title">Queue</h2>
+  </div>
+  <div id="queue-body" hx-get="/api/queue" hx-trigger="load, sse:queue"></div>
 </section>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="/static/js/app.js"></script>
 {% endblock %}

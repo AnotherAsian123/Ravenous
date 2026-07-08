@@ -9,6 +9,8 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
-# Local dev state
+# Local dev/test state
 dev-config/
 dev-downloads/
+test-config/
+test-downloads/

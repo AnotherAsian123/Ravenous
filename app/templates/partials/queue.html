@@ -1,0 +1,43 @@
+{% if not posts %}
+<p class="queue-empty">Nothing queued yet.</p>
+{% else %}
+{% for post in posts %}
+<article class="post-card" id="post-{{ post.tweet_id }}">
+  <div class="post-head">
+    <div class="post-author">
+      <span class="post-name">{{ post.author_name or post.author_handle }}</span>
+      <a class="post-handle" href="https://x.com/{{ post.author_handle }}" target="_blank" rel="noopener">@{{ post.author_handle }}</a>
+      {% if post.reposted_by %}<span class="post-repost" title="Retweeted by @{{ post.reposted_by }}">&#8635; via @{{ post.reposted_by }}</span>{% endif %}
+    </div>
+    <div class="post-actions">
+      <button class="btn btn-ghost" title="Copy media links"
+              data-links="{{ post.media | map(attribute='url') | join('\n') }}"
+              onclick="copyLinks(this)">Copy links</button>
+      <a class="btn btn-ghost" href="{{ post.url }}" target="_blank" rel="noopener">Open</a>
+      <button class="btn btn-ghost btn-danger" title="Remove from queue"
+              hx-delete="/api/queue/{{ post.tweet_id }}"
+              hx-target="#queue-body" hx-swap="innerHTML">&#10005;</button>
+    </div>
+  </div>
+  {% if post.text %}<p class="post-text">{{ post.text }}</p>{% endif %}
+  <div class="media-row">
+    {% for m in post.media %}
+    <div class="media-chip media-{{ m.status }}">
+      {% if m.kind == 'photo' %}
+      <img class="media-thumb" src="{{ m.thumbnail_url }}" alt="media {{ m.idx }}" loading="lazy">
+      {% else %}
+      <div class="media-thumb media-thumb-video" {% if m.thumbnail_url %}style="background-image:url('{{ m.thumbnail_url }}')"{% endif %}>
+        <span class="media-play">&#9654;</span>
+      </div>
+      {% endif %}
+      <div class="media-meta">
+        <span class="media-kind">{{ m.kind }} · {{ m.ext }}{% if m.width %} · {{ m.width }}&#215;{{ m.height }}{% endif %}</span>
+        <a class="media-link" href="{{ m.url }}" target="_blank" rel="noopener" title="{{ m.url }}">direct link</a>
+        <span class="media-status status-{{ m.status }}">{{ m.status }}</span>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</article>
+{% endfor %}
+{% endif %}

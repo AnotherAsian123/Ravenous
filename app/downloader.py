@@ -103,6 +103,7 @@ class Downloader:
         detail = f"{done} downloaded" + (f", {failed} failed" if failed else "")
         job = await self._db.finish_job(job_id, status, detail)
         self._events.publish("job", json.dumps({
+            "kind": job["kind"],
             "label": job["label"],
             "status": job["status"],
             "detail": job["detail"],

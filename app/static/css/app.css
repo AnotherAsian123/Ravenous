@@ -292,32 +292,20 @@ body {
   to { opacity: 1; transform: none; }
 }
 
-/* --- queue view transitions -------------------------------------------- */
-/* Cards carry view-transition-class: card. A card present only in the old
-   snapshot (finished downloading / removed) floats up and fades; cards on
-   both sides morph, so the list closes ranks smoothly instead of flashing. */
+/* --- queue motion -------------------------------------------------------- */
+/* Mid-batch the list is morphed in place (idiomorph): untouched cards do not
+   move, repaint, or replay animations — chips just tick over. Exit motion is
+   choreographed in app.js: single-card removal collapses smoothly, and a
+   completed batch sweeps its cards into the History tab in one animation. */
 
-@keyframes card-out {
-  to { opacity: 0; transform: translateY(-14px) scale(0.97); }
+.sweep-pulse {
+  animation: sweep-pulse 0.4s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-::view-transition-old(.card):only-child {
-  animation: card-out 0.4s cubic-bezier(0.4, 0, 0.2, 1) forwards;
-}
-
-::view-transition-new(.card):only-child {
-  animation: card-in 0.35s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-::view-transition-group(.card) {
-  animation-duration: 0.4s;
-  animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-/* the container itself should not cross-fade — only the cards move */
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation: none;
+@keyframes sweep-pulse {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.22); color: var(--aqua); }
+  100% { transform: scale(1); }
 }
 
 .post-head {

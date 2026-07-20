@@ -192,10 +192,22 @@ class Database:
         return posts
 
     async def queue(self) -> list[dict]:
-        """Posts with work left (any media not done), newest-first."""
+        """Posts with work left, newest-first.
+
+        Fully-downloaded posts linger while a download batch is still
+        running: the UI keeps them static mid-batch, then sweeps them into
+        History in one animation when the batch's job completes.
+        """
         cur = await self._db.execute(
-            """SELECT * FROM posts WHERE tweet_id IN
-                 (SELECT DISTINCT tweet_id FROM media_items WHERE status != 'done')
+            """SELECT * FROM posts WHERE
+                 tweet_id IN
+                   (SELECT DISTINCT tweet_id FROM media_items WHERE status != 'done')
+                 OR (
+                   EXISTS (SELECT 1 FROM jobs
+                           WHERE kind = 'download' AND finished_at IS NULL)
+                   AND tweet_id IN
+                     (SELECT DISTINCT tweet_id FROM media_items WHERE status = 'done')
+                 )
                ORDER BY added_at DESC, tweet_id DESC"""
         )
         return await self._attach_media([dict(r) for r in await cur.fetchall()])

@@ -85,10 +85,17 @@ def client():
 
 
 def wait_for_batch(client, timeout: float = 10.0) -> str:
+    """Wait until the batch fully settles.
+
+    Done posts linger in the queue while the batch job is running (for the
+    sweep animation), so completion means no pending/downloading items AND
+    the lingering done cards have been released by the finished job.
+    """
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         html = client.get("/api/queue").text
-        if "status-downloading" not in html and "status-pending" not in html:
+        if all(marker not in html for marker in
+               ("status-downloading", "status-pending", "status-done")):
             return html
         time.sleep(0.05)
     raise AssertionError("batch did not finish in time")

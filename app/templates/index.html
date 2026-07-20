@@ -8,8 +8,8 @@
          onclick="document.getElementById('ingest-text').focus()">
   <p class="dropzone-title">Drop a Twitter / X post link here</p>
   <p class="dropzone-hint">or paste links below — several at once is fine</p>
-  <form id="ingest-form" class="ingest-form"
-        hx-post="/api/ingest" hx-target="#queue-body" hx-swap="innerHTML transition:true"
+  <form id="ingest-form" class="ingest-form" hx-ext="morph"
+        hx-post="/api/ingest" hx-target="#queue-body" hx-swap="morph:innerHTML"
         hx-on::after-request="if(event.detail.successful) this.reset()">
     <textarea id="ingest-text" name="text" rows="2"
               placeholder="https://x.com/&hellip;/status/&hellip;"
@@ -26,18 +26,18 @@
   </form>
 </section>
 
-<section class="queue" x-data="{ tab: 'queue' }">
+<section class="queue" x-data="{ tab: 'queue' }" hx-ext="morph">
   <div class="tab-bar">
     <button class="tab" :class="{ active: tab === 'queue' }" @click="tab = 'queue'">Queue</button>
     <button class="tab" :class="{ active: tab === 'digest' }" @click="tab = 'digest'">Digest</button>
-    <button class="tab" :class="{ active: tab === 'history' }" @click="tab = 'history'">History</button>
+    <button class="tab" id="tab-history" :class="{ active: tab === 'history' }" @click="tab = 'history'">History</button>
   </div>
 
   <div x-show="tab === 'queue'">
     <div class="queue-head">
       <h2 class="queue-title">Queue</h2>
       <form class="download-controls" hx-post="/api/download"
-            hx-target="#queue-body" hx-swap="innerHTML transition:true">
+            hx-target="#queue-body" hx-swap="morph:innerHTML">
         <input id="dest-input" name="dest" list="folder-options" autocomplete="off"
                placeholder="folder (default: per account)">
         <datalist id="folder-options" hx-get="/api/folders" hx-trigger="load"></datalist>
@@ -48,14 +48,15 @@
       </form>
     </div>
     <div id="queue-body" hx-get="/api/queue" hx-trigger="load, sse-queue from:body"
-         hx-swap="innerHTML transition:true"></div>
+         hx-swap="morph:innerHTML"></div>
   </div>
 
   <div x-show="tab === 'digest'" x-cloak>
     <div class="queue-head">
       <h2 class="queue-title">Daily digest</h2>
     </div>
-    <div id="digest-body" hx-get="/api/digest" hx-trigger="load, sse-digest from:body"></div>
+    <div id="digest-body" hx-get="/api/digest" hx-trigger="load, sse-digest from:body"
+         hx-swap="morph:innerHTML"></div>
   </div>
 
   <div x-show="tab === 'history'" x-cloak>
@@ -65,10 +66,11 @@
              hx-get="/api/history" hx-target="#history-body" hx-swap="innerHTML"
              hx-trigger="input changed delay:300ms, search">
     </div>
-    <div id="history-body" hx-get="/api/history" hx-trigger="load, sse-queue from:body"></div>
+    <div id="history-body" hx-get="/api/history" hx-trigger="load, sse-queue from:body delay:400ms"
+         hx-swap="morph:innerHTML"></div>
   </div>
 </section>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
-<script src="/static/js/app.js"></script>
+<script src="/static/js/app.js?v={{ asset_stamp }}"></script>
 {% endblock %}

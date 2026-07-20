@@ -2,8 +2,7 @@
 <p class="queue-empty">Nothing queued yet.</p>
 {% else %}
 {% for post in posts %}
-<article class="post-card" id="post-{{ post.tweet_id }}"
-         style="view-transition-name: post-{{ post.tweet_id }}; view-transition-class: card">
+<article class="post-card" id="post-{{ post.tweet_id }}">
   <div class="post-head">
     <div class="post-author">
       <span class="post-name">{{ post.author_name or post.author_handle }}</span>
@@ -16,8 +15,7 @@
               onclick="copyLinks(this)">Copy links</button>
       <a class="btn btn-ghost" href="{{ post.url }}" target="_blank" rel="noopener">Open</a>
       <button class="btn btn-ghost btn-danger" title="Remove from queue"
-              hx-delete="/api/queue/{{ post.tweet_id }}"
-              hx-target="#queue-body" hx-swap="innerHTML transition:true">&#10005;</button>
+              onclick="removeCard(this, '{{ post.tweet_id }}')">&#10005;</button>
     </div>
   </div>
   {% if post.text %}<p class="post-text">{{ post.text }}</p>{% endif %}

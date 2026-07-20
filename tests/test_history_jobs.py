@@ -36,6 +36,29 @@ def finish_a_download(client, tweet_id="500", handle="historian"):
     wait_for_batch(client)
 
 
+async def test_done_posts_linger_while_batch_runs(tmp_path):
+    """Fully-done posts stay in the queue only while a download job runs
+    (the sweep animation needs them on screen until the batch completes)."""
+    from app.db import Database
+
+    db = Database(tmp_path / "linger.db")
+    await db.connect()
+    try:
+        await db.add_post(make_post("900"))
+        media_id = (await db.queue())[0]["media"][0]["id"]
+        await db.set_media_done(media_id, "/downloads/x/900_1.jpg")
+
+        assert await db.queue() == []  # no batch running: straight to history
+
+        job_id = await db.create_job("download", "Batch download (1 item)")
+        assert [p["tweet_id"] for p in await db.queue()] == ["900"]  # lingers
+
+        await db.finish_job(job_id, "success", "1 downloaded")
+        assert await db.queue() == []  # released after the job completes
+    finally:
+        await db.close()
+
+
 def test_done_post_moves_from_queue_to_history(client):
     finish_a_download(client)
     assert "Nothing queued yet" in client.get("/api/queue").text

@@ -5,7 +5,6 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 
 from . import cookies
 from .config import settings
@@ -17,6 +16,7 @@ from .ratelimit import RateLimiter
 from .resolver import CompositeResolver, FxEmbedResolver
 from .routes import router
 from .sorter import Sorter
+from .templating import templates
 from .watch import WatchFetcher
 
 APP_DIR = Path(__file__).parent
@@ -73,7 +73,6 @@ app.mount(
     name="thumbs",
 )
 app.include_router(router)
-templates = Jinja2Templates(directory=APP_DIR / "templates")
 
 
 @app.get("/healthz")

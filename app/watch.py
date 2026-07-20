@@ -143,7 +143,8 @@ class WatchFetcher:
 
     def _publish_job(self, job: dict) -> None:
         self._events.publish("job", json.dumps({
-            "label": job["label"], "status": job["status"], "detail": job["detail"],
+            "kind": job["kind"], "label": job["label"],
+            "status": job["status"], "detail": job["detail"],
         }))
 
     async def _fetch_account(self, account: dict, cookie: Path) -> int:

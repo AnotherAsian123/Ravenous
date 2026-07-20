@@ -2,19 +2,17 @@ import asyncio
 import json
 import logging
 import re
-from pathlib import Path
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
-from fastapi.templating import Jinja2Templates
 
 from .logging_setup import summarise_error
 from .resolver import PostUnavailable, ResolverError, extract_tweet_ids
+from .templating import templates
 
 LOG = logging.getLogger("ravenous.routes")
 
 router = APIRouter()
-templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 
 
 def _queue_response(request: Request, posts: list[dict], toast: dict | None = None):
@@ -329,7 +327,8 @@ async def sort_apply(request: Request, folder: str = Form("")):
     job_id = await state.db.create_job("sort", f"Sort {folder or '/downloads'}")
     job = await state.db.finish_job(job_id, "success" if moved or not skipped else "partial", detail)
     state.broadcaster.publish("job", json.dumps(
-        {"label": job["label"], "status": job["status"], "detail": job["detail"]}
+        {"kind": job["kind"], "label": job["label"],
+         "status": job["status"], "detail": job["detail"]}
     ))
     return _sort_response(
         request, [], folder, applied=detail,

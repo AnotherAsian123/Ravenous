@@ -32,14 +32,18 @@ def test_save_and_info_roundtrip():
     info = cookies.save_cookie("twitter", TWITTER_COOKIES)
     assert info.present and info.cookie_count == 2
     assert cookies.available_cookie("twitter") is not None
-    assert cookies.available_cookie("youtube") is None
 
 
-def test_wrong_slot_is_refused_with_clear_message():
+def test_foreign_cookies_are_refused_with_clear_message():
     with pytest.raises(cookies.CookieError, match="YouTube, not Twitter / X"):
         cookies.save_cookie("twitter", YOUTUBE_COOKIES)
-    with pytest.raises(cookies.CookieError, match="Twitter / X, not YouTube"):
-        cookies.save_cookie("youtube", TWITTER_COOKIES)
+
+
+def test_unknown_slot_is_refused():
+    with pytest.raises(cookies.CookieError, match="unknown cookie slot"):
+        cookies.save_cookie("youtube", YOUTUBE_COOKIES)
+    with pytest.raises(cookies.CookieError, match="unknown cookie slot"):
+        cookies.cookie_path("youtube")
 
 
 def test_garbage_is_refused():
@@ -59,10 +63,11 @@ def test_upload_api_and_delete():
         assert "2 cookies" in resp.text
 
         resp = client.post(
-            "/api/cookies/youtube",
-            files={"file": ("cookies.txt", io.BytesIO(TWITTER_COOKIES.encode()), "text/plain")},
+            "/api/cookies/twitter",
+            files={"file": ("cookies.txt", io.BytesIO(YOUTUBE_COOKIES.encode()), "text/plain")},
         )
         assert "Cookie upload failed" in resp.headers["HX-Trigger"]
+        assert "YouTube" in resp.headers["HX-Trigger"]
 
         resp = client.delete("/api/cookies/twitter")
         assert "not uploaded" in resp.text

@@ -25,8 +25,8 @@ quality**, queues them for review, and batch-downloads into per-account folders.
   tells you when it was downloaded, with one-click re-download.
 - **Notification centre** — job outcomes as floating bubbles (click to
   dismiss) plus a bell dropdown of timestamped successes/failures.
-- **Cookies** — upload a `cookies.txt` for age-restricted/NSFW posts and watch
-  mode. Twitter and YouTube slots are separate and cross-uploads are refused.
+- **Cookies** — upload a Twitter/X `cookies.txt` for age-restricted/NSFW posts
+  and watch mode. Files exported from other sites are detected and refused.
 - **Sorter** — scans a folder of loose media and files it into per-account
   folders (sidecar-aware, dry-run first).
 - **Metadata** — every file gets a sidecar JSON (full post text, author,

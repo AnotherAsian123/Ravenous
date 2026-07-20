@@ -1,9 +1,9 @@
-"""Cookie manager: two clearly separated slots, persisted in /config/cookies.
+"""Cookie manager, persisted in /config/cookies.
 
-The YouTube slot exists so Twitter and YouTube cookie files can never be
-confused (parity with the unraidtube workflow); Ravenous itself only consumes
-the Twitter slot. Uploads are validated as Netscape-format and the cookie
-domains must match the slot they are dropped into.
+Ravenous only scrapes Twitter/X, so there is a single Twitter cookie slot.
+Uploads are validated as Netscape-format and the cookie domains must belong
+to Twitter/X — files from other sites (e.g. a YouTube export) are refused
+with a message naming what they actually are.
 """
 
 import os
@@ -20,10 +20,17 @@ class CookieError(Exception):
 
 SLOT_DOMAINS: dict[str, tuple[str, ...]] = {
     "twitter": ("twitter.com", "x.com"),
+}
+
+SLOT_LABELS = {"twitter": "Twitter / X"}
+
+# Recognised for error messages only — never valid slots.
+_DETECT_DOMAINS: dict[str, tuple[str, ...]] = {
+    "twitter": ("twitter.com", "x.com"),
     "youtube": ("youtube.com", "google.com"),
 }
 
-SLOT_LABELS = {"twitter": "Twitter / X", "youtube": "YouTube"}
+_DETECT_LABELS = {"twitter": "Twitter / X", "youtube": "YouTube"}
 
 
 @dataclass(frozen=True)
@@ -53,11 +60,11 @@ def _domains_in(content: str) -> list[str]:
     return domains
 
 
-def _matching_slot(domains: list[str]) -> str | None:
-    for slot, slot_domains in SLOT_DOMAINS.items():
+def _detect_site(domains: list[str]) -> str | None:
+    for site, site_domains in _DETECT_DOMAINS.items():
         for domain in domains:
-            if any(domain == d or domain.endswith("." + d) for d in slot_domains):
-                return slot
+            if any(domain == d or domain.endswith("." + d) for d in site_domains):
+                return site
     return None
 
 
@@ -73,13 +80,15 @@ def available_cookie(slot: str) -> Path | None:
 
 
 def save_cookie(slot: str, content: str) -> CookieInfo:
+    if slot not in SLOT_DOMAINS:
+        raise CookieError(f"unknown cookie slot {slot!r}")
     domains = _domains_in(content)
-    detected = _matching_slot(domains)
+    detected = _detect_site(domains)
     if detected != slot:
-        detected_label = SLOT_LABELS.get(detected, "an unrecognised site")
+        detected_label = _DETECT_LABELS.get(detected, "an unrecognised site")
         raise CookieError(
             f"those cookies are for {detected_label}, not {SLOT_LABELS[slot]} — "
-            f"upload them to the correct slot"
+            f"export them from x.com while logged in"
         )
     path = cookie_path(slot)
     path.parent.mkdir(parents=True, exist_ok=True)

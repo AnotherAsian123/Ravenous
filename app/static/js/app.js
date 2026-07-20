@@ -71,8 +71,13 @@ async function sweepDoneCards() {
   sweeping = true;
   clearTimeout(queueTimer);
 
+  // the tab bar is sticky so this is always on screen; clamp anyway so the
+  // flight can never aim outside the viewport
   const t = tab.getBoundingClientRect();
-  const target = { x: t.left + t.width / 2, y: t.top + t.height / 2 };
+  const target = {
+    x: Math.min(Math.max(t.left + t.width / 2, 16), window.innerWidth - 16),
+    y: Math.min(Math.max(t.top + t.height / 2, 16), window.innerHeight - 16),
+  };
   const clones = [];
   const flights = cards.map((card, i) => {
     const r = card.getBoundingClientRect();

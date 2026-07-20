@@ -292,6 +292,34 @@ body {
   to { opacity: 1; transform: none; }
 }
 
+/* --- queue view transitions -------------------------------------------- */
+/* Cards carry view-transition-class: card. A card present only in the old
+   snapshot (finished downloading / removed) floats up and fades; cards on
+   both sides morph, so the list closes ranks smoothly instead of flashing. */
+
+@keyframes card-out {
+  to { opacity: 0; transform: translateY(-14px) scale(0.97); }
+}
+
+::view-transition-old(.card):only-child {
+  animation: card-out 0.4s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+::view-transition-new(.card):only-child {
+  animation: card-in 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+::view-transition-group(.card) {
+  animation-duration: 0.4s;
+  animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* the container itself should not cross-fade — only the cards move */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+
 .post-head {
   display: flex;
   justify-content: space-between;
@@ -751,6 +779,9 @@ body {
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   * { transition: none !important; animation: none !important; }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) { animation: none !important; }
 }
 
 @media (max-width: 540px) {

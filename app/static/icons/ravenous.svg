@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Ravenous: the raven's open beak closes on the fleeing bird -->
+  <rect width="512" height="512" rx="92" fill="#344055"/>
+
+  <!-- raven head, upper right -->
+  <g fill="#266DD3">
+    <circle cx="340" cy="185" r="115"/>
+    <!-- upper mandible, hooked at the tip -->
+    <path d="M 256 102
+             C 186 148, 122 210, 88 262
+             L 100 282
+             C 170 272, 246 276, 318 284 Z"/>
+    <!-- lower mandible -->
+    <path d="M 326 290 L 190 398 L 362 292 Z"/>
+  </g>
+  <!-- eye: charcoal negative space -->
+  <circle cx="357" cy="148" r="19" fill="#344055"/>
+
+  <!-- speed lines: the chase, inside the open beak's reach -->
+  <g stroke="#84DCCF" stroke-width="10" stroke-linecap="round" opacity="0.9">
+    <line x1="152" y1="350" x2="180" y2="324"/>
+    <line x1="172" y1="386" x2="206" y2="354"/>
+  </g>
+
+  <!-- the small bird, fleeing toward lower-left -->
+  <g fill="#A6D9F7">
+    <circle cx="100" cy="392" r="29"/>
+    <path d="M 76 380 L 50 388 L 76 398 Z"/>
+    <path d="M 96 368 C 104 346, 120 336, 136 338 C 126 352, 116 362, 110 372 Z"/>
+    <path d="M 126 398 L 154 392 L 136 405 L 152 412 L 124 410 Z"/>
+  </g>
+</svg>

@@ -9,7 +9,7 @@
   <p class="dropzone-title">Drop a Twitter / X post link here</p>
   <p class="dropzone-hint">or paste links below — several at once is fine</p>
   <form id="ingest-form" class="ingest-form"
-        hx-post="/api/ingest" hx-target="#queue-body" hx-swap="innerHTML"
+        hx-post="/api/ingest" hx-target="#queue-body" hx-swap="innerHTML transition:true"
         hx-on::after-request="if(event.detail.successful) this.reset()">
     <textarea id="ingest-text" name="text" rows="2"
               placeholder="https://x.com/&hellip;/status/&hellip;"
@@ -37,7 +37,7 @@
     <div class="queue-head">
       <h2 class="queue-title">Queue</h2>
       <form class="download-controls" hx-post="/api/download"
-            hx-target="#queue-body" hx-swap="innerHTML">
+            hx-target="#queue-body" hx-swap="innerHTML transition:true">
         <input id="dest-input" name="dest" list="folder-options" autocomplete="off"
                placeholder="folder (default: per account)">
         <datalist id="folder-options" hx-get="/api/folders" hx-trigger="load"></datalist>
@@ -47,7 +47,8 @@
         </button>
       </form>
     </div>
-    <div id="queue-body" hx-get="/api/queue" hx-trigger="load, sse-queue from:body"></div>
+    <div id="queue-body" hx-get="/api/queue" hx-trigger="load, sse-queue from:body"
+         hx-swap="innerHTML transition:true"></div>
   </div>
 
   <div x-show="tab === 'digest'" x-cloak>

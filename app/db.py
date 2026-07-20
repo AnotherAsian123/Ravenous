@@ -169,7 +169,8 @@ class Database:
     async def set_media_done(self, media_id: int, dest_path: str) -> None:
         await self._db.execute(
             """UPDATE media_items SET status = 'done', dest_path = ?,
-               error_summary = '', finished_at = datetime('now') WHERE id = ?""",
+               error_summary = '',
+               finished_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ?""",
             (dest_path, media_id),
         )
         await self._db.commit()
@@ -177,7 +178,7 @@ class Database:
     async def set_media_failed(self, media_id: int, summary: str) -> None:
         await self._db.execute(
             """UPDATE media_items SET status = 'failed', error_summary = ?,
-               finished_at = datetime('now') WHERE id = ?""",
+               finished_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ?""",
             (summary, media_id),
         )
         await self._db.commit()
@@ -202,12 +203,12 @@ class Database:
             """SELECT * FROM posts WHERE
                  tweet_id IN
                    (SELECT DISTINCT tweet_id FROM media_items WHERE status != 'done')
-                 OR (
-                   EXISTS (SELECT 1 FROM jobs
-                           WHERE kind = 'download' AND finished_at IS NULL)
-                   AND tweet_id IN
-                     (SELECT DISTINCT tweet_id FROM media_items WHERE status = 'done')
-                 )
+                 OR tweet_id IN
+                   (SELECT DISTINCT m.tweet_id FROM media_items m
+                    WHERE m.status = 'done'
+                      AND m.finished_at >= (SELECT MIN(started_at) FROM jobs
+                                            WHERE kind = 'download'
+                                              AND finished_at IS NULL))
                ORDER BY added_at DESC, tweet_id DESC"""
         )
         return await self._attach_media([dict(r) for r in await cur.fetchall()])
@@ -332,8 +333,12 @@ class Database:
     # -- jobs / notifications --------------------------------------------------
 
     async def create_job(self, kind: str, label: str) -> int:
+        # millisecond precision: the queue linger clause compares this against
+        # media finished_at to scope lingering to the running batch only
         cur = await self._db.execute(
-            "INSERT INTO jobs (kind, label) VALUES (?, ?)", (kind, label)
+            """INSERT INTO jobs (kind, label, started_at)
+               VALUES (?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'))""",
+            (kind, label),
         )
         await self._db.commit()
         return cur.lastrowid

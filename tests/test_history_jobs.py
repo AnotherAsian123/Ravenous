@@ -36,22 +36,33 @@ def finish_a_download(client, tweet_id="500", handle="historian"):
     wait_for_batch(client)
 
 
-async def test_done_posts_linger_while_batch_runs(tmp_path):
-    """Fully-done posts stay in the queue only while a download job runs
-    (the sweep animation needs them on screen until the batch completes)."""
+async def test_done_posts_linger_only_for_their_own_batch(tmp_path):
+    """Posts completed DURING a running download job linger in the queue for
+    the sweep animation; posts downloaded in earlier batches must never
+    reappear (regression: Download all resurrected the whole History and the
+    sweep sucked it all up)."""
     from app.db import Database
 
     db = Database(tmp_path / "linger.db")
     await db.connect()
     try:
+        # an old post fully downloaded in a previous batch
+        await db.add_post(make_post("800"))
+        old_media_id = (await db.queue())[0]["media"][0]["id"]
+        await db.set_media_done(old_media_id, "/downloads/x/800_1.jpg")
+        assert await db.queue() == []  # in history, not in queue
+
+        # a new batch starts and downloads a new post
         await db.add_post(make_post("900"))
         media_id = (await db.queue())[0]["media"][0]["id"]
-        await db.set_media_done(media_id, "/downloads/x/900_1.jpg")
-
-        assert await db.queue() == []  # no batch running: straight to history
-
         job_id = await db.create_job("download", "Batch download (1 item)")
-        assert [p["tweet_id"] for p in await db.queue()] == ["900"]  # lingers
+
+        queued = [p["tweet_id"] for p in await db.queue()]
+        assert "800" not in queued  # history stays in history
+
+        await db.set_media_done(media_id, "/downloads/x/900_1.jpg")
+        queued = [p["tweet_id"] for p in await db.queue()]
+        assert queued == ["900"]  # only this batch's post lingers
 
         await db.finish_job(job_id, "success", "1 downloaded")
         assert await db.queue() == []  # released after the job completes

@@ -1,3 +1,12 @@
-* text=auto
-entrypoint.sh text eol=lf
-*.py text eol=lf
+# All text files are stored and checked out as LF. The app ships in a Linux
+# container (entrypoint.sh, configs must never be CRLF) and LF checkouts also
+# silence the per-commit autocrlf warning churn on Windows.
+* text=auto eol=lf
+
+# Windows-native scripts keep CRLF on checkout
+*.ps1 text eol=crlf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.ico binary

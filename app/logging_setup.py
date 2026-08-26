@@ -54,6 +54,13 @@ def setup_logging(logs_dir: Path) -> None:
     # Uvicorn's access log is useful in the detailed log but noisy on console.
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
 
+    # Library chatter caps: aiosqlite alone emits two DEBUG lines per SQL
+    # operation (measured ~35ms + 250KB of log per 1000 ops), which floods the
+    # rotating file and burns CPU/disk for zero diagnostic value. App loggers
+    # ("ravenous.*") stay at DEBUG; failure detail is unaffected.
+    for noisy in ("aiosqlite", "httpcore", "apscheduler", "watchfiles", "asyncio"):
+        logging.getLogger(noisy).setLevel(logging.INFO)
+
 
 def summarise_error(action: str, exc: BaseException | str) -> str:
     """The frontend variation: short, friendly, no stack traces."""

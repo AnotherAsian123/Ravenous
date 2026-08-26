@@ -24,3 +24,11 @@ def test_logging_writes_files():
     with TestClient(app) as client:
         client.get("/healthz")
     assert (settings.logs_dir / "ravenous.log").exists()
+
+
+def test_noisy_library_loggers_are_capped():
+    import logging
+
+    with TestClient(app):
+        assert logging.getLogger("aiosqlite").level == logging.INFO
+        assert logging.getLogger("ravenous").getEffectiveLevel() == logging.DEBUG

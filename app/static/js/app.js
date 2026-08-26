@@ -81,8 +81,23 @@ async function sweepDoneCards() {
     x: Math.min(Math.max(t.left + t.width / 2, 16), window.innerWidth - 16),
     y: Math.min(Math.max(t.top + t.height / 2, 16), window.innerHeight - 16),
   };
+  // huge batches: fly the first dozen cards, quietly collapse the rest —
+  // 200 animating clones would jank weaker machines for no extra meaning
+  const MAX_FLIGHTS = 12;
   const clones = [];
   const flights = cards.map((card, i) => {
+    if (i >= MAX_FLIGHTS) {
+      const r0 = card.getBoundingClientRect();
+      card.style.overflow = "hidden";
+      card.animate(
+        [
+          { height: `${r0.height}px`, marginBottom: "1rem", opacity: 1 },
+          { height: "0px", marginBottom: "0rem", paddingTop: "0px", paddingBottom: "0px", opacity: 0 },
+        ],
+        { duration: 450, delay: 250, easing: "cubic-bezier(0.4, 0, 0.2, 1)", fill: "forwards" }
+      );
+      return Promise.resolve();
+    }
     const r = card.getBoundingClientRect();
     const clone = card.cloneNode(true);
     // the flying card shows its final state, whatever the last refresh caught

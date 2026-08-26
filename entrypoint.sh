@@ -14,7 +14,12 @@ if ! getent passwd "$PUID" >/dev/null 2>&1; then
 fi
 
 mkdir -p "$CONFIG_DIR/logs" "$CONFIG_DIR/cookies" "$CONFIG_DIR/cache/thumbs" "$DOWNLOADS_DIR"
-chown -R "$PUID:$PGID" "$CONFIG_DIR"
+# Own the small dirs recursively; the thumbnail cache can hold thousands of
+# files (all created by the app user anyway), so only its dirs are touched -
+# a recursive chown of everything made container starts crawl.
+chown "$PUID:$PGID" "$CONFIG_DIR" "$CONFIG_DIR/cache" "$CONFIG_DIR/cache/thumbs" "$DOWNLOADS_DIR"
+chown -R "$PUID:$PGID" "$CONFIG_DIR/logs" "$CONFIG_DIR/cookies"
+find "$CONFIG_DIR" -maxdepth 1 -type f -exec chown "$PUID:$PGID" {} +
 
 if [ "${YTDLP_AUTOUPDATE:-true}" = "true" ]; then
     echo "Updating yt-dlp and gallery-dl..."

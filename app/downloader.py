@@ -127,7 +127,8 @@ class Downloader:
                 await self._limiter.run(self._fetch, item["url"], path)
             else:
                 path = await self._download_video(item, folder)
-            self._write_sidecar(path, item)
+            raw_json = await self._db.post_raw(item["tweet_id"])
+            self._write_sidecar(path, item, raw_json)
             await self._db.set_media_done(item["id"], str(path))
             LOG.info("Downloaded %s -> %s", item["url"], path)
         except videos.VideoDownloadError as exc:
@@ -194,10 +195,10 @@ class Downloader:
         finally:
             tmp.unlink(missing_ok=True)
 
-    def _write_sidecar(self, media_path: Path, item: dict) -> None:
+    def _write_sidecar(self, media_path: Path, item: dict, raw_json: str) -> None:
         """Full metadata next to the file; the DB keeps the same, searchable."""
         try:
-            raw = json.loads(item.get("raw_json") or "{}")
+            raw = json.loads(raw_json or "{}")
         except ValueError:
             raw = {}
         sidecar = {

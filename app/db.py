@@ -147,9 +147,11 @@ class Database:
     async def pending_media(self, kinds: tuple[str, ...]) -> list[dict]:
         """Pending/failed media of the given kinds, with post context."""
         marks = ",".join("?" * len(kinds))
+        # raw_json deliberately excluded: it would sit in memory inside every
+        # queued task for the whole batch; the sidecar fetches it on demand
         cur = await self._db.execute(
             f"""SELECT m.*, p.author_handle, p.author_name, p.text, p.created_at,
-                       p.created_timestamp, p.url AS post_url, p.raw_json,
+                       p.created_timestamp, p.url AS post_url,
                        (SELECT COUNT(*) FROM media_items v
                         WHERE v.tweet_id = m.tweet_id AND v.kind != 'photo'
                           AND v.idx <= m.idx) AS video_number
@@ -159,6 +161,13 @@ class Database:
             kinds,
         )
         return [dict(r) for r in await cur.fetchall()]
+
+    async def post_raw(self, tweet_id: str) -> str:
+        cur = await self._db.execute(
+            "SELECT raw_json FROM posts WHERE tweet_id = ?", (tweet_id,)
+        )
+        row = await cur.fetchone()
+        return row["raw_json"] if row else "{}"
 
     async def set_media_status(self, media_id: int, status: str) -> None:
         await self._db.execute(

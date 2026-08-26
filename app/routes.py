@@ -125,17 +125,62 @@ async def download_all(request: Request, dest: str = Form("")):
     return _queue_response(request, posts, toast)
 
 
+_FOLDER_CACHE: dict = {"at": 0.0, "names": []}
+_FOLDER_CACHE_TTL = 30.0
+_FOLDER_LIMIT = 500
+
+
+def _scan_folders(base) -> list[str]:
+    """Two levels of directory names only — never a full share walk.
+
+    /downloads on Unraid can hold hundreds of thousands of media files on
+    spinning disks; enumerating them (the old rglob) could block for a very
+    long time. This lists directories at depth 1 and 2 and stops there.
+    """
+    import os
+
+    names: list[str] = []
+    try:
+        with os.scandir(base) as level1:
+            for e1 in level1:
+                if len(names) >= _FOLDER_LIMIT:
+                    break
+                if not e1.is_dir(follow_symlinks=False):
+                    continue
+                names.append(e1.name)
+                try:
+                    with os.scandir(e1.path) as level2:
+                        for e2 in level2:
+                            if len(names) >= _FOLDER_LIMIT:
+                                break
+                            if e2.is_dir(follow_symlinks=False):
+                                names.append(f"{e1.name}/{e2.name}")
+                except OSError:
+                    continue
+    except OSError:
+        return []
+    return sorted(names)
+
+
 @router.get("/api/folders", response_class=HTMLResponse)
 async def list_folders(request: Request):
+    import html
+    import time
+
     from .config import settings
 
-    base = settings.downloads_dir
-    names = sorted(
-        p.relative_to(base).as_posix()
-        for p in base.rglob("*")
-        if p.is_dir() and len(p.relative_to(base).parts) <= 2
-    ) if base.exists() else []
-    options = "".join(f'<option value="{n}"></option>' for n in names)
+    now = time.monotonic()
+    if now - _FOLDER_CACHE["at"] > _FOLDER_CACHE_TTL:
+        # scandir runs in a worker thread: the event loop (SSE, downloads,
+        # the healthcheck) never waits on disk
+        _FOLDER_CACHE["names"] = await asyncio.to_thread(
+            _scan_folders, settings.downloads_dir
+        )
+        _FOLDER_CACHE["at"] = now
+    options = "".join(
+        f'<option value="{html.escape(n, quote=True)}"></option>'
+        for n in _FOLDER_CACHE["names"]
+    )
     return HTMLResponse(options)
 
 

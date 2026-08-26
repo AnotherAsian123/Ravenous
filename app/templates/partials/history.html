@@ -3,40 +3,5 @@
 {% elif not posts %}
 <p class="queue-empty">No matches for &ldquo;{{ q }}&rdquo;.</p>
 {% else %}
-{% for post in posts %}
-<article class="post-card history-card">
-  <div class="post-head">
-    <div class="post-author">
-      <span class="post-name">{{ post.author_name or post.author_handle }}</span>
-      <a class="post-handle" href="https://x.com/{{ post.author_handle }}" target="_blank" rel="noopener">@{{ post.author_handle }}</a>
-      <span class="history-when">downloaded {{ post.downloaded_at }}</span>
-    </div>
-    <div class="post-actions">
-      <a class="btn btn-ghost" href="{{ post.url }}" target="_blank" rel="noopener">Open</a>
-      <button class="btn btn-ghost"
-              hx-post="/api/history/{{ post.tweet_id }}/requeue"
-              hx-vals='{"q": "{{ q }}"}'
-              hx-target="#history-body" hx-swap="innerHTML">Download again</button>
-    </div>
-  </div>
-  {% if post.text %}<p class="post-text">{{ post.text }}</p>{% endif %}
-  <div class="media-row">
-    {% for m in post.media %}
-    <div class="media-chip media-done">
-      {% if m.kind == 'photo' %}
-      <img class="media-thumb" src="{{ m.thumbnail_url }}" alt="media {{ m.idx }}" loading="lazy">
-      {% else %}
-      <div class="media-thumb media-thumb-video" {% if m.thumbnail_url %}style="background-image:url('{{ m.thumbnail_url }}')"{% endif %}>
-        <span class="media-play">&#9654;</span>
-      </div>
-      {% endif %}
-      <div class="media-meta">
-        <span class="media-kind">{{ m.kind }} · {{ m.ext }}</span>
-        <span class="media-path" title="{{ m.dest_path }}">{{ m.dest_path }}</span>
-      </div>
-    </div>
-    {% endfor %}
-  </div>
-</article>
-{% endfor %}
+{% include "partials/history_page.html" %}
 {% endif %}

@@ -70,6 +70,39 @@ async def test_done_posts_linger_only_for_their_own_batch(tmp_path):
         await db.close()
 
 
+async def test_history_is_paged_and_slim(tmp_path):
+    """History returns pages (the library grows forever; renders must not)
+    and never ships the raw API payload to the list view."""
+    from app.db import Database
+
+    db = Database(tmp_path / "paging.db")
+    await db.connect()
+    try:
+        for i in range(70):
+            await db.add_post(make_post(str(1000 + i)))
+        await db._db.execute(
+            "UPDATE media_items SET status='done', dest_path='/x.jpg', "
+            "finished_at=strftime('%Y-%m-%d %H:%M:%f','now','-1 hour', '+' || tweet_id || ' seconds')"
+        )
+        await db._db.commit()
+
+        page1, has_more = await db.history(limit=60)
+        assert len(page1) == 60 and has_more
+        assert "raw_json" not in page1[0]
+        assert page1[0]["media"]  # media still attached
+
+        page2, has_more = await db.history(limit=60, offset=60)
+        assert len(page2) == 10 and not has_more
+        assert not set(p["tweet_id"] for p in page1) & set(p["tweet_id"] for p in page2)
+    finally:
+        await db.close()
+
+
+def test_history_show_more_via_api(client):
+    resp = client.get("/api/history?offset=60")
+    assert resp.status_code == 200  # empty page renders fine
+
+
 def test_done_post_moves_from_queue_to_history(client):
     finish_a_download(client)
     assert "Nothing queued yet" in client.get("/api/queue").text

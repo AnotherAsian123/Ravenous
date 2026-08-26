@@ -20,6 +20,9 @@ events.addEventListener("digest", () => {
 });
 events.addEventListener("job", (e) => {
   document.body.dispatchEvent(new Event("sse-job"));
+  // history only changes when a job lands, so refresh it here instead of on
+  // every queue tick
+  document.body.dispatchEvent(new Event("sse-history"));
   let job = null;
   try {
     job = JSON.parse(e.data);

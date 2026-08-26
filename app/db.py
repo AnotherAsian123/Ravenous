@@ -183,13 +183,27 @@ class Database:
         )
         await self._db.commit()
 
+    # posts columns for list views: raw_json (the full API payload, kilobytes
+    # per row) is deliberately excluded — nothing in the UI renders it
+    _LIST_COLS = (
+        "tweet_id, url, author_handle, author_name, text, created_at, "
+        "created_timestamp, possibly_sensitive, reposted_by, added_at"
+    )
+
     async def _attach_media(self, posts: list[dict]) -> list[dict]:
+        if not posts:
+            return posts
+        ids = [p["tweet_id"] for p in posts]
+        marks = ",".join("?" * len(ids))
+        cur = await self._db.execute(
+            f"SELECT * FROM media_items WHERE tweet_id IN ({marks}) ORDER BY tweet_id, idx",
+            ids,
+        )
+        by_post: dict[str, list[dict]] = {}
+        for row in await cur.fetchall():
+            by_post.setdefault(row["tweet_id"], []).append(dict(row))
         for post in posts:
-            cur = await self._db.execute(
-                "SELECT * FROM media_items WHERE tweet_id = ? ORDER BY idx",
-                (post["tweet_id"],),
-            )
-            post["media"] = [dict(r) for r in await cur.fetchall()]
+            post["media"] = by_post.get(post["tweet_id"], [])
         return posts
 
     async def queue(self) -> list[dict]:
@@ -200,7 +214,7 @@ class Database:
         History in one animation when the batch's job completes.
         """
         cur = await self._db.execute(
-            """SELECT * FROM posts WHERE
+            f"""SELECT {self._LIST_COLS} FROM posts WHERE
                  tweet_id IN
                    (SELECT DISTINCT tweet_id FROM media_items WHERE status != 'done')
                  OR tweet_id IN
@@ -213,22 +227,31 @@ class Database:
         )
         return await self._attach_media([dict(r) for r in await cur.fetchall()])
 
-    async def history(self, search: str = "") -> list[dict]:
-        """Fully downloaded posts, most recently finished first."""
+    async def history(self, search: str = "", limit: int = 60,
+                      offset: int = 0) -> tuple[list[dict], bool]:
+        """One page of fully downloaded posts, most recently finished first.
+
+        Returns (posts, has_more). Paged because the library grows without
+        bound — rendering it all on every refresh does not.
+        """
         like = f"%{search.strip()}%"
+        cols = ", ".join("p." + c.strip() for c in self._LIST_COLS.split(","))
         cur = await self._db.execute(
-            """SELECT p.*, (SELECT MAX(m.finished_at) FROM media_items m
-                            WHERE m.tweet_id = p.tweet_id) AS downloaded_at
+            f"""SELECT {cols}, (SELECT MAX(m.finished_at) FROM media_items m
+                                WHERE m.tweet_id = p.tweet_id) AS downloaded_at
                FROM posts p
                WHERE NOT EXISTS (SELECT 1 FROM media_items m
                                  WHERE m.tweet_id = p.tweet_id AND m.status != 'done')
                  AND EXISTS (SELECT 1 FROM media_items m WHERE m.tweet_id = p.tweet_id)
                  AND (? = '%%' OR p.author_handle LIKE ? OR p.author_name LIKE ?
                       OR p.text LIKE ? OR p.tweet_id LIKE ?)
-               ORDER BY downloaded_at DESC, p.tweet_id DESC""",
-            (like, like, like, like, like),
+               ORDER BY downloaded_at DESC, p.tweet_id DESC
+               LIMIT ? OFFSET ?""",
+            (like, like, like, like, like, limit + 1, offset),
         )
-        return await self._attach_media([dict(r) for r in await cur.fetchall()])
+        rows = [dict(r) for r in await cur.fetchall()]
+        has_more = len(rows) > limit
+        return await self._attach_media(rows[:limit]), has_more
 
     async def post_state(self, tweet_id: str) -> dict | None:
         """For dedupe messages: is this post fully downloaded, and when?"""

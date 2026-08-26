@@ -66,7 +66,8 @@
              hx-get="/api/history" hx-target="#history-body" hx-swap="innerHTML"
              hx-trigger="input changed delay:300ms, search">
     </div>
-    <div id="history-body" hx-get="/api/history" hx-trigger="load, sse-queue from:body delay:400ms"
+    <!-- refreshes on job completions (sse-history), not on every queue tick -->
+    <div id="history-body" hx-get="/api/history" hx-trigger="load, sse-history from:body delay:300ms"
          hx-swap="morph:innerHTML"></div>
   </div>
 </section>

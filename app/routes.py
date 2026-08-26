@@ -158,11 +158,19 @@ async def share_target(request: Request, url: str = "", text: str = "", title: s
     return RedirectResponse(f"/?shared={added}", status_code=303)
 
 
+HISTORY_PAGE = 60
+
+
 @router.get("/api/history", response_class=HTMLResponse)
-async def get_history(request: Request, q: str = ""):
-    posts = await request.app.state.db.history(q)
+async def get_history(request: Request, q: str = "", offset: int = 0):
+    posts, has_more = await request.app.state.db.history(
+        q, limit=HISTORY_PAGE, offset=max(0, offset)
+    )
+    template = "partials/history_page.html" if offset else "partials/history.html"
     return templates.TemplateResponse(
-        request, "partials/history.html", {"posts": posts, "q": q}
+        request, template,
+        {"posts": posts, "q": q, "has_more": has_more,
+         "next_offset": max(0, offset) + HISTORY_PAGE},
     )
 
 
@@ -171,9 +179,10 @@ async def requeue_post(request: Request, tweet_id: str, q: str = Form("")):
     state = request.app.state
     await state.db.requeue_post(tweet_id)
     state.broadcaster.publish("queue")
-    posts = await state.db.history(q)
+    posts, has_more = await state.db.history(q, limit=HISTORY_PAGE)
     resp = templates.TemplateResponse(
-        request, "partials/history.html", {"posts": posts, "q": q}
+        request, "partials/history.html",
+        {"posts": posts, "q": q, "has_more": has_more, "next_offset": HISTORY_PAGE},
     )
     resp.headers["HX-Trigger"] = json.dumps(
         {"toast": {"message": "Moved back to the queue — press Download all when ready.",

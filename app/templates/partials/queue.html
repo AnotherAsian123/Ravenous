@@ -10,18 +10,22 @@
       {% if post.reposted_by %}<span class="post-repost" title="Retweeted by @{{ post.reposted_by }}">&#8635; via @{{ post.reposted_by }}</span>{% endif %}
     </div>
     <div class="post-actions">
+      {% if post.skipped %}
+      <button class="btn btn-ghost media-restore" title="Put back what you removed from this post"
+              onclick="restoreMedia('{{ post.tweet_id }}')">Restore {{ post.skipped }}</button>
+      {% endif %}
       <button class="btn btn-ghost" title="Copy media links"
               data-links="{{ post.media | map(attribute='url') | join('\n') }}"
               onclick="copyLinks(this)">Copy links</button>
       <a class="btn btn-ghost" href="{{ post.url }}" target="_blank" rel="noopener">Open</a>
-      <button class="btn btn-ghost btn-danger" title="Remove from queue"
+      <button class="btn btn-ghost btn-danger" title="Remove whole post from queue"
               onclick="removeCard(this, '{{ post.tweet_id }}')">&#10005;</button>
     </div>
   </div>
   {% if post.text %}<p class="post-text">{{ post.text }}</p>{% endif %}
   <div class="media-row">
     {% for m in post.media %}
-    <div class="media-chip media-{{ m.status }}">
+    <div class="media-chip media-{{ m.status }}" id="media-{{ m.id }}">
       {% if m.kind == 'photo' %}
       <img class="media-thumb" src="{{ m.thumbnail_url }}" alt="media {{ m.idx }}" loading="lazy">
       {% else %}
@@ -34,6 +38,10 @@
         <a class="media-link" href="{{ m.url }}" target="_blank" rel="noopener" title="{{ m.url }}">direct link</a>
         <span class="media-status status-{{ m.status }}">{{ m.status }}</span>
       </div>
+      <button class="media-remove" title="Don't download this one"
+              aria-label="Remove {{ m.kind }} {{ m.idx }} from the queue"
+              onclick="removeMedia('{{ post.tweet_id }}', {{ m.idx }})"
+              {% if m.status not in ('pending', 'failed') %}disabled{% endif %}>&#10005;</button>
     </div>
     {% endfor %}
   </div>

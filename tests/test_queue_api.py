@@ -168,6 +168,44 @@ def test_remove_from_queue(client):
     assert "Nothing queued yet" in resp.text
 
 
+def test_remove_one_image_keeps_the_rest_of_the_post(client):
+    client.fake.posts["60"] = make_post("60", n_media=3)
+    client.post("/api/ingest", data={"text": "https://x.com/tester/status/60"})
+
+    resp = client.delete("/api/queue/60/media/2")
+    assert resp.text.count("media-chip") == 2
+    # gone from the thumbnails and from the "Copy links" button alike
+    assert "M60_1" in resp.text and "M60_3" in resp.text
+    assert "M60_2" not in resp.text
+    assert "Restore 1" in resp.text
+
+
+def test_restore_brings_removed_images_back(client):
+    client.fake.posts["61"] = make_post("61", n_media=3)
+    client.post("/api/ingest", data={"text": "https://x.com/tester/status/61"})
+    client.delete("/api/queue/61/media/1")
+    client.delete("/api/queue/61/media/3")
+
+    resp = client.post("/api/queue/61/restore")
+    assert resp.text.count("media-chip") == 3
+    assert resp.text.count("status-pending") == 3
+    assert "Restore" not in resp.text
+
+
+def test_removing_the_last_image_removes_the_post(client):
+    client.fake.posts["62"] = make_post("62", n_media=2)
+    client.post("/api/ingest", data={"text": "https://x.com/tester/status/62"})
+    client.delete("/api/queue/62/media/1")
+    resp = client.delete("/api/queue/62/media/2")
+    assert "Nothing queued yet" in resp.text
+    assert "@tester" not in client.get("/api/history").text
+
+    # the link can be added again from scratch
+    resp = client.post("/api/ingest", data={"text": "https://x.com/tester/status/62"})
+    assert "Added 1 post" in resp.headers["HX-Trigger"]
+    assert resp.text.count("media-chip") == 2
+
+
 def test_queue_persists_across_restart(client):
     client.fake.posts["77"] = make_post("77", handle="keeper")
     client.post("/api/ingest", data={"text": "https://x.com/keeper/status/77"})

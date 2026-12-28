@@ -89,12 +89,19 @@ async fn thread_mode_adds_the_authors_own_chain() {
 
 #[tokio::test]
 async fn links_reach_the_queue_even_if_the_page_is_closed() {
-    let mut ravenous = Ravenous::start().await;
+    let mut ravenous = Ravenous::with(|s| s.max_concurrent = 1).await;
+    ravenous.host.answer("i/status/2", [Served::error(503)]); // tried again, so link 1 waits
     ravenous.host.post("1", "alice", &["photo"]);
-    ravenous.host.answer("i/status/2", [Served::error(503)]); // keeps the request busy
     let text = [link("2"), link("1")].join("\n");
-    let request = ravenous.form("/api/ingest", &[("text", &text)]);
-    assert!(request.timeout(Duration::from_millis(1)).send().await.is_err());
+    let started = async {
+        while ravenous.host.requests("i/status/2").is_empty() {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    };
+    tokio::select! {
+        _ = ravenous.form("/api/ingest", &[("text", &text)]).send() => panic!("answered too early"),
+        () = started => {} // and the browser hangs up
+    }
     ravenous.event("queue").await;
     assert!(ravenous.get("/api/queue").await.has("@alice"));
 }

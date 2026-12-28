@@ -19,8 +19,8 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::{
     net::TcpListener,
-    sync::{Semaphore, broadcast},
-    task::JoinHandle,
+    runtime::{self, Runtime},
+    sync::{Semaphore, broadcast, oneshot},
 };
 
 pub const PIXELS: &[u8] = b"\xff\xd8\xff not really a picture";
@@ -212,7 +212,27 @@ pub struct Ravenous {
     pub client: reqwest::Client,
     pub events: broadcast::Receiver<Event>,
     dir: TempDir,
-    server: JoinHandle<()>,
+    process: Process,
+}
+
+/// The threads the app runs on. Ending them stops all of its work at once, as
+/// the end of a real process does.
+struct Process(Option<Runtime>);
+
+impl Process {
+    async fn end(mut self) {
+        let runtime = self.0.take().unwrap();
+        let ended = move || runtime.shutdown_timeout(Duration::from_secs(5));
+        tokio::task::spawn_blocking(ended).await.unwrap();
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.0.take() {
+            runtime.shutdown_background();
+        }
+    }
 }
 
 pub fn stub(name: &str) -> PathBuf {
@@ -255,18 +275,25 @@ impl Ravenous {
 
     async fn serve(settings: Settings, dir: TempDir, host: Arc<Host>) -> Self {
         let app = App::new(settings).unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
         let router = web::router(app.clone());
-        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let runtime = runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build();
+        let process = Process(Some(runtime.unwrap()));
+        let (tell, address) = oneshot::channel();
+        process.0.as_ref().unwrap().spawn(async move {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            tell.send(listener.local_addr().unwrap()).unwrap();
+            axum::serve(listener, router).await.unwrap();
+        });
+        let url = format!("http://{}", address.await.unwrap());
         let client =
             reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
-        Self { events: app.events.subscribe(), app, host, url, client, dir, server }
+        Self { events: app.events.subscribe(), app, host, url, client, dir, process }
     }
 
-    /// Stops the web server and starts the app again on the same files.
+    /// Ends the app in the middle of whatever it does and starts it again on the
+    /// same files.
     pub async fn restart(self) -> Self {
-        self.server.abort();
+        self.process.end().await;
         let settings = (*self.app.settings).clone();
         Self::serve(settings, self.dir, self.host).await
     }

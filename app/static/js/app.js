@@ -18,10 +18,13 @@ events.addEventListener("queue", requestQueueRefresh);
 events.addEventListener("digest", () => {
   document.body.dispatchEvent(new Event("sse-digest"));
 });
+events.addEventListener("history", () => {
+  document.body.dispatchEvent(new Event("sse-history"));
+});
 events.addEventListener("job", (e) => {
   document.body.dispatchEvent(new Event("sse-job"));
-  // history only changes when a job lands, so refresh it here instead of on
-  // every queue tick
+  // history changes when a job lands (or on the rare "history" event above),
+  // so refresh it here instead of on every queue tick
   document.body.dispatchEvent(new Event("sse-history"));
   let job = null;
   try {
@@ -187,6 +190,120 @@ function removeCard(btn, tweetId) {
     .finished.then(doDelete)
     .catch(doDelete);
   setTimeout(doDelete, 600); // backstop if animations stall
+}
+
+// --- choosing images: remove one, or restore the removed ones ----------------
+function removeMedia(tweetId, idx) {
+  changeQueue("DELETE", `/api/queue/${tweetId}/media/${idx}`);
+}
+
+function restoreMedia(tweetId) {
+  changeQueue("POST", `/api/queue/${tweetId}/restore`);
+}
+
+// The request leaves at once and the motion follows the server's answer, so
+// "Download all" pressed right after an x never catches the removed image.
+// Not htmx.ajax: from <body> it drops overlapping requests (quick clicks on
+// several images), and from the clicked button it loses the morph extension
+// once that button is gone, which rebuilds the whole list.
+const queueBody = document.getElementById("queue-body");
+async function changeQueue(method, url) {
+  let resp, html;
+  try {
+    resp = await fetch(url, { method });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    html = await resp.text();
+  } catch {
+    showToast({ message: "Could not change the queue. Is Ravenous still running?", level: "error" });
+    return;
+  }
+  const before = reducedMotion() || document.hidden ? null : queuePlaces();
+  htmx.swap(queueBody, html, { swapStyle: "morph:innerHTML" }, { contextElement: queueBody });
+  if (before) glideFrom(before);
+  const trigger = resp.headers.get("HX-Trigger");
+  if (trigger) showToast(JSON.parse(trigger).toast);
+}
+
+// What left fades where it stood, what stayed slides from its old place to its
+// new one, what came back fades in.
+const GLIDE = { duration: 220, easing: "cubic-bezier(0.4, 0, 0.2, 1)" };
+
+// Cards by viewport position, chips by position inside their card (a card
+// carries its chips along when it slides).
+function queuePlaces() {
+  const places = new Map();
+  for (const card of queueBody.querySelectorAll(".post-card")) {
+    const c = card.getBoundingClientRect();
+    places.set(card, { x: c.left, y: c.top, rect: c });
+    for (const chip of card.querySelectorAll(".media-chip")) {
+      const r = chip.getBoundingClientRect();
+      places.set(chip, { x: r.left - c.left, y: r.top - c.top, rect: r });
+    }
+  }
+  return places;
+}
+
+function onScreen(rect) {
+  return rect.bottom > 0 && rect.top < window.innerHeight;
+}
+
+function glideFrom(before) {
+  // a glide still running from the previous click would skew the measurements
+  for (const el of before.keys()) {
+    el.getAnimations().forEach((a) => a.id === "glide" && a.cancel());
+  }
+  const after = queuePlaces();
+  const glide = (el, from, to) => { el.animate([from, to], GLIDE).id = "glide"; };
+
+  let carried = 0; // how far cards changing height already move the ones below
+  for (const [el, now] of after) {
+    const was = before.get(el);
+    const isCard = el.matches(".post-card");
+    if (!onScreen(now.rect) && !(was && onScreen(was.rect))) continue;
+    if (!was) {
+      // new cards already animate in through CSS
+      if (!isCard) glide(el, { opacity: 0, transform: "scale(0.9)" }, { opacity: 1, transform: "none" });
+      continue;
+    }
+    const dx = was.x - now.x;
+    const dy = was.y - now.y - (isCard ? carried : 0);
+    if (Math.abs(dx) >= 1 || Math.abs(dy) >= 1) {
+      glide(el, { transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" });
+    }
+    const dh = was.rect.height - now.rect.height;
+    if (isCard && Math.abs(dh) >= 1) {
+      glide(el, { height: `${was.rect.height}px` }, { height: `${now.rect.height}px` });
+      carried += dh;
+    }
+  }
+
+  for (const [el, { rect }] of before) {
+    // a removed chip that still has a parent sits in a removed card: it fades
+    // along with that card
+    if (after.has(el) || el.parentElement || !onScreen(rect)) continue;
+    fadeOutAt(el, rect);
+  }
+}
+
+function fadeOutAt(el, rect) {
+  Object.assign(el.style, {
+    position: "fixed",
+    left: `${rect.left}px`,
+    top: `${rect.top}px`,
+    width: `${rect.width}px`,
+    height: `${rect.height}px`,
+    minWidth: "0",
+    margin: "0",
+    zIndex: 6, // under the sticky bars
+    pointerEvents: "none",
+    animation: "none",
+  });
+  document.body.appendChild(el);
+  const remove = () => el.remove();
+  el.animate(
+    [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(0.9)" }],
+    { ...GLIDE, fill: "forwards" }
+  ).finished.then(remove, remove);
 }
 
 // --- drop zone --------------------------------------------------------------

@@ -13,7 +13,8 @@ quality**, queues them for review, and batch-downloads into per-account folders.
   available quality with embedded metadata and thumbnail. Twitter "GIFs" are
   saved as the MP4s they really are.
 - **Queue, don't grab** — resolved posts land in a reviewable queue with
-  thumbnails and copyable direct links; download per-batch when ready.
+  thumbnails and copyable direct links; press the ✕ on any image you don't want
+  (*Restore* brings it back), then download per-batch when ready.
 - **Thread mode** — optionally pull the author's own reply chain along with the
   linked post (other people's replies never included).
 - **Retweets** — resolve to the original post; files are credited and saved to

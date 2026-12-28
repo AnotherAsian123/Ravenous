@@ -77,6 +77,11 @@ CREATE TABLE IF NOT EXISTS jobs (
 
 JOBS_CAP = 500
 
+# media_items.status: pending -> downloading -> done | failed, or "skipped"
+# when the user removes that one item from the queue. Skipped rows are kept,
+# not deleted: yt-dlp's -I number is counted from a post's rows (see
+# pending_media), so a missing one would make later videos fetch the wrong clip.
+
 
 class Database:
     def __init__(self, path: Path):
@@ -135,6 +140,38 @@ class Database:
         await self._db.execute("DELETE FROM posts WHERE tweet_id = ?", (tweet_id,))
         await self._db.commit()
 
+    async def skip_media(self, tweet_id: str, idx: int) -> bool:
+        """Take one item out of the queue, leaving the rest of its post.
+
+        False if it can no longer be removed (already downloading, downloaded
+        or gone). Removing the last item left removes the post itself.
+        """
+        cur = await self._db.execute(
+            """UPDATE media_items SET status = 'skipped', error_summary = '',
+               finished_at = NULL
+               WHERE tweet_id = ? AND idx = ? AND status IN ('pending', 'failed')""",
+            (tweet_id, idx),
+        )
+        skipped = cur.rowcount > 0
+        if skipped:
+            await self._db.execute(
+                """DELETE FROM posts WHERE tweet_id = ? AND NOT EXISTS
+                   (SELECT 1 FROM media_items m
+                    WHERE m.tweet_id = posts.tweet_id AND m.status != 'skipped')""",
+                (tweet_id,),
+            )
+        await self._db.commit()
+        return skipped
+
+    async def restore_media(self, tweet_id: str) -> None:
+        """Put a post's removed items back in the queue."""
+        await self._db.execute(
+            """UPDATE media_items SET status = 'pending'
+               WHERE tweet_id = ? AND status = 'skipped'""",
+            (tweet_id,),
+        )
+        await self._db.commit()
+
     async def get_post(self, tweet_id: str) -> dict | None:
         cur = await self._db.execute(
             "SELECT * FROM posts WHERE tweet_id = ?", (tweet_id,)
@@ -169,11 +206,15 @@ class Database:
         row = await cur.fetchone()
         return row["raw_json"] if row else "{}"
 
-    async def set_media_status(self, media_id: int, status: str) -> None:
-        await self._db.execute(
-            "UPDATE media_items SET status = ? WHERE id = ?", (status, media_id)
+    async def claim_media(self, media_id: int) -> bool:
+        """Mark one item as downloading. False if it left the queue meanwhile."""
+        cur = await self._db.execute(
+            """UPDATE media_items SET status = 'downloading'
+               WHERE id = ? AND status IN ('pending', 'failed')""",
+            (media_id,),
         )
         await self._db.commit()
+        return cur.rowcount > 0
 
     async def set_media_done(self, media_id: int, dest_path: str) -> None:
         await self._db.execute(
@@ -212,7 +253,9 @@ class Database:
         for row in await cur.fetchall():
             by_post.setdefault(row["tweet_id"], []).append(dict(row))
         for post in posts:
-            post["media"] = by_post.get(post["tweet_id"], [])
+            rows = by_post.get(post["tweet_id"], [])
+            post["media"] = [m for m in rows if m["status"] != "skipped"]
+            post["skipped"] = len(rows) - len(post["media"])
         return posts
 
     async def queue(self) -> list[dict]:
@@ -225,7 +268,8 @@ class Database:
         cur = await self._db.execute(
             f"""SELECT {self._LIST_COLS} FROM posts WHERE
                  tweet_id IN
-                   (SELECT DISTINCT tweet_id FROM media_items WHERE status != 'done')
+                   (SELECT DISTINCT tweet_id FROM media_items
+                    WHERE status NOT IN ('done', 'skipped'))
                  OR tweet_id IN
                    (SELECT DISTINCT m.tweet_id FROM media_items m
                     WHERE m.status = 'done'
@@ -238,7 +282,7 @@ class Database:
 
     async def history(self, search: str = "", limit: int = 60,
                       offset: int = 0) -> tuple[list[dict], bool]:
-        """One page of fully downloaded posts, most recently finished first.
+        """One page of posts with nothing left to download, latest first.
 
         Returns (posts, has_more). Paged because the library grows without
         bound — rendering it all on every refresh does not.
@@ -250,8 +294,10 @@ class Database:
                                 WHERE m.tweet_id = p.tweet_id) AS downloaded_at
                FROM posts p
                WHERE NOT EXISTS (SELECT 1 FROM media_items m
-                                 WHERE m.tweet_id = p.tweet_id AND m.status != 'done')
-                 AND EXISTS (SELECT 1 FROM media_items m WHERE m.tweet_id = p.tweet_id)
+                                 WHERE m.tweet_id = p.tweet_id
+                                   AND m.status NOT IN ('done', 'skipped'))
+                 AND EXISTS (SELECT 1 FROM media_items m
+                             WHERE m.tweet_id = p.tweet_id AND m.status = 'done')
                  AND (? = '%%' OR p.author_handle LIKE ? OR p.author_name LIKE ?
                       OR p.text LIKE ? OR p.tweet_id LIKE ?)
                ORDER BY downloaded_at DESC, p.tweet_id DESC
@@ -268,7 +314,7 @@ class Database:
             """SELECT COUNT(*) AS total,
                       SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS done,
                       MAX(finished_at) AS finished_at
-               FROM media_items WHERE tweet_id = ?""",
+               FROM media_items WHERE tweet_id = ? AND status != 'skipped'""",
             (tweet_id,),
         )
         row = await cur.fetchone()
@@ -280,10 +326,13 @@ class Database:
         }
 
     async def requeue_post(self, tweet_id: str) -> None:
-        """Reset a post's media to pending (re-download from History)."""
+        """Reset a post's media to pending (re-download from History).
+
+        Items the user removed stay removed; the queue card can restore them.
+        """
         await self._db.execute(
             """UPDATE media_items SET status = 'pending', error_summary = '',
-               finished_at = NULL WHERE tweet_id = ?""",
+               finished_at = NULL WHERE tweet_id = ? AND status != 'skipped'""",
             (tweet_id,),
         )
         await self._db.commit()

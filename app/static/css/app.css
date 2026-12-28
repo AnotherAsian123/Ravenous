@@ -402,6 +402,33 @@ body {
 .status-done { color: var(--aqua); }
 .status-failed { color: var(--failure); }
 
+.media-remove {
+  flex-shrink: 0;
+  align-self: flex-start;
+  margin-left: auto;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--pale);
+  font-size: 0.75rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.media-remove:hover,
+.media-remove:focus-visible { background: var(--failure); color: #fff; }
+
+/* hidden, not gone, while an item downloads: chips must not change width
+   mid-batch */
+.media-remove:disabled { visibility: hidden; }
+
+@media (pointer: coarse) {
+  .media-remove { width: 2.5rem; height: 2.5rem; font-size: 0.95rem; }
+}
+
 /* --- tabs -------------------------------------------------------------- */
 
 .tab-bar {

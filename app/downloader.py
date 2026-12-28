@@ -68,11 +68,14 @@ class Downloader:
     async def start_batch(self, dest: str | None = None,
                           kinds: tuple[str, ...] = ("photo", "video", "gif")) -> int:
         """Queue every pending/failed item of the given kinds. Returns count."""
-        items = await self._db.pending_media(kinds)
+        # claimed one by one: an item removed from the queue while a long list
+        # is being marked must not be downloaded anyway
+        items = [
+            item for item in await self._db.pending_media(kinds)
+            if await self._db.claim_media(item["id"])
+        ]
         if not items:
             return 0
-        for item in items:
-            await self._db.set_media_status(item["id"], "downloading")
         self._events.publish("queue")
         job_id = await self._db.create_job(
             "download", f"Batch download ({len(items)} item{'s' if len(items) != 1 else ''})"

@@ -102,6 +102,35 @@ async def remove_from_queue(request: Request, tweet_id: str):
     return _queue_response(request, posts)
 
 
+@router.delete("/api/queue/{tweet_id}/media/{idx}", response_class=HTMLResponse)
+async def remove_media_from_queue(request: Request, tweet_id: str, idx: int):
+    state = request.app.state
+    toast = None
+    if await state.db.skip_media(tweet_id, idx):
+        state.broadcaster.publish("queue")
+        remaining = await state.db.post_state(tweet_id)
+        if remaining and remaining["all_done"]:
+            state.broadcaster.publish("history")
+            toast = {
+                "message": "The rest of that post is already downloaded, so it moved to History.",
+                "level": "info",
+            }
+    else:
+        toast = {
+            "message": "Too late to remove that one: it is already downloading or gone.",
+            "level": "info",
+        }
+    return _queue_response(request, await state.db.queue(), toast)
+
+
+@router.post("/api/queue/{tweet_id}/restore", response_class=HTMLResponse)
+async def restore_removed_media(request: Request, tweet_id: str):
+    state = request.app.state
+    await state.db.restore_media(tweet_id)
+    state.broadcaster.publish("queue")
+    return _queue_response(request, await state.db.queue())
+
+
 @router.post("/api/download", response_class=HTMLResponse)
 async def download_all(request: Request, dest: str = Form("")):
     state = request.app.state

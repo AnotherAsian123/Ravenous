@@ -1,6 +1,8 @@
 // --- live updates: one SSE connection, forwarded as DOM events -------------
 // htmx elements listen with hx-trigger="sse-queue from:body" etc.
-const events = new EventSource("/api/events");
+function forward(name) {
+  document.body.dispatchEvent(new Event(name));
+}
 
 // Debounced queue refresh, held back while a sweep animation is running so
 // the list never snaps mid-flight.
@@ -9,35 +11,72 @@ let sweeping = false;
 function requestQueueRefresh() {
   clearTimeout(queueTimer);
   queueTimer = setTimeout(() => {
-    if (sweeping) return; // sweep refreshes when it lands
-    document.body.dispatchEvent(new Event("sse-queue"));
+    if (!sweeping) forward("sse-queue"); // a sweep refreshes when it lands
   }, 180);
 }
+// The same for a refresh that was already on its way when the sweep began.
+document.addEventListener("htmx:beforeSwap", (e) => {
+  if (sweeping && e.detail.target.id === "queue-body") e.detail.shouldSwap = false;
+});
 
-events.addEventListener("queue", requestQueueRefresh);
-events.addEventListener("digest", () => {
-  document.body.dispatchEvent(new Event("sse-digest"));
-});
-events.addEventListener("history", () => {
-  document.body.dispatchEvent(new Event("sse-history"));
-});
-events.addEventListener("job", (e) => {
-  document.body.dispatchEvent(new Event("sse-job"));
-  // history changes when a job lands (or on the rare "history" event above),
-  // so refresh it here instead of on every queue tick
-  document.body.dispatchEvent(new Event("sse-history"));
-  let job = null;
-  try {
-    job = JSON.parse(e.data);
-  } catch {
-    /* malformed event: the bell still updates */
-  }
-  if (job) {
+let greeted = false;
+const onLiveEvent = {
+  // Sent on every connection. After the first one, anything may have happened
+  // while the connection was down (a sleeping phone, a container update).
+  hello() {
+    if (greeted) ["sse-queue", "sse-history", "sse-digest", "sse-job"].forEach(forward);
+    greeted = true;
+  },
+  queue: requestQueueRefresh,
+  media: (e) => updateChip(JSON.parse(e.data)),
+  digest: () => forward("sse-digest"),
+  history: () => forward("sse-history"),
+  job(e) {
+    forward("sse-job");
+    // history changes when a job lands (or on the rare "history" event above),
+    // so refresh it here instead of on every queue tick
+    forward("sse-history");
+    const job = JSON.parse(e.data);
     showBubble(job);
     // finished download batch: sweep the completed cards into History
     if (job.kind === "download") sweepDoneCards();
+  },
+};
+
+function goLive() {
+  const events = new EventSource("/api/events");
+  for (const [name, handler] of Object.entries(onLiveEvent)) {
+    events.addEventListener(name, handler);
   }
-});
+  events.onerror = () => {
+    // The browser retries a dropped connection itself, but gives up on an
+    // error page, such as a reverse proxy's while the container restarts.
+    if (events.readyState === EventSource.CLOSED) setTimeout(goLive, 5000);
+  };
+}
+goLive();
+
+// One file changed status: tick its chip over without fetching the queue again.
+function updateChip({ id, status }) {
+  const chip = document.getElementById(`media-${id}`);
+  if (!chip) return;
+  chip.className = `media-chip media-${status}`;
+  const label = chip.querySelector(".media-status");
+  label.className = `media-status status-${status}`;
+  label.textContent = status;
+  chip.querySelector(".media-remove").disabled = !["pending", "failed"].includes(status);
+}
+
+// Something the server could not handle, or no answer at all.
+for (const failure of ["htmx:responseError", "htmx:sendError"]) {
+  document.addEventListener(failure, (e) => {
+    if (e.detail.requestConfig?.verb === "get") return; // background refreshes
+    showToast({
+      message: e.detail.xhr.responseText || "Could not reach Ravenous. Is it still running?",
+      level: "error",
+    });
+  });
+}
 
 function reducedMotion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -49,14 +88,18 @@ function reducedMotion() {
 // into the History tab as a stacked stream, the tab pulses, and the list
 // closes ranks — the macOS drag-to-trash feel, aimed at History instead.
 async function sweepDoneCards() {
-  const refresh = () => document.body.dispatchEvent(new Event("sse-queue"));
   const tab = document.getElementById("tab-history");
-  const body = document.getElementById("queue-body");
-  // hidden tabs don't paint (and may not advance animations): skip the show
-  if (!tab || !body || reducedMotion() || document.hidden) {
-    refresh();
+  // nobody is looking at the queue: skip the show
+  if (reducedMotion() || document.hidden || !queueBody.offsetParent) {
+    forward("sse-queue");
     return;
   }
+  sweeping = true; // before the fetch: a refresh now would take the cards away
+  clearTimeout(queueTimer);
+  const refresh = () => {
+    sweeping = false;
+    forward("sse-queue");
+  };
   // Diff against the fresh queue: cards that are about to disappear are the
   // completed ones (failed items always stay in the queue). This avoids any
   // dependency on event timing.
@@ -69,13 +112,11 @@ async function sweepDoneCards() {
     refresh();
     return;
   }
-  const cards = [...body.querySelectorAll(".post-card")].filter((c) => !freshIds.has(c.id));
+  const cards = [...queueBody.querySelectorAll(".post-card")].filter((c) => !freshIds.has(c.id));
   if (!cards.length) {
     refresh();
     return;
   }
-  sweeping = true;
-  clearTimeout(queueTimer);
 
   // the tab bar is sticky so this is always on screen; clamp anyway so the
   // flight can never aim outside the viewport
@@ -156,11 +197,31 @@ async function sweepDoneCards() {
     tab.classList.remove("sweep-pulse");
     void tab.offsetWidth; // restart the pulse animation
     tab.classList.add("sweep-pulse");
-    sweeping = false;
     refresh();
   };
   Promise.allSettled(flights).then(land);
   setTimeout(land, 1600 + cards.length * 70);
+}
+
+// --- arrivals: a card rises into view once, when it is new ------------------
+// Not a CSS animation: that would play again for every card whenever a tab is
+// opened, because hidden elements restart theirs.
+const queueBody = document.getElementById("queue-body");
+const arrived = new WeakSet();
+const arrivals = new MutationObserver((changes) => {
+  if (reducedMotion()) return;
+  for (const card of changes.flatMap((change) => [...change.addedNodes])) {
+    // morphing moves cards by adding them again
+    if (!card.matches?.(".post-card") || !card.isConnected || arrived.has(card)) continue;
+    arrived.add(card);
+    card.animate(
+      [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }],
+      { duration: 300, easing: "ease" }
+    );
+  }
+});
+for (const list of [queueBody, document.getElementById("history-body")]) {
+  arrivals.observe(list, { childList: true });
 }
 
 // --- single-card removal: collapse, then delete ------------------------------
@@ -170,7 +231,7 @@ function removeCard(btn, tweetId) {
   const doDelete = () => {
     if (deleted) return;
     deleted = true;
-    htmx.ajax("DELETE", `/api/queue/${tweetId}`, { target: "#queue-body", swap: "morph:innerHTML" });
+    changeQueue("DELETE", `/api/queue/${tweetId}`, false); // it has already moved
   };
   if (!card || reducedMotion() || document.hidden) {
     doDelete();
@@ -206,8 +267,7 @@ function restoreMedia(tweetId) {
 // Not htmx.ajax: from <body> it drops overlapping requests (quick clicks on
 // several images), and from the clicked button it loses the morph extension
 // once that button is gone, which rebuilds the whole list.
-const queueBody = document.getElementById("queue-body");
-async function changeQueue(method, url) {
+async function changeQueue(method, url, glide = true) {
   let resp, html;
   try {
     resp = await fetch(url, { method });
@@ -217,7 +277,7 @@ async function changeQueue(method, url) {
     showToast({ message: "Could not change the queue. Is Ravenous still running?", level: "error" });
     return;
   }
-  const before = reducedMotion() || document.hidden ? null : queuePlaces();
+  const before = glide && !reducedMotion() && !document.hidden ? queuePlaces() : null;
   htmx.swap(queueBody, html, { swapStyle: "morph:innerHTML" }, { contextElement: queueBody });
   if (before) glideFrom(before);
   const trigger = resp.headers.get("HX-Trigger");
@@ -261,7 +321,7 @@ function glideFrom(before) {
     const isCard = el.matches(".post-card");
     if (!onScreen(now.rect) && !(was && onScreen(was.rect))) continue;
     if (!was) {
-      // new cards already animate in through CSS
+      // new cards animate in by themselves
       if (!isCard) glide(el, { opacity: 0, transform: "scale(0.9)" }, { opacity: 1, transform: "none" });
       continue;
     }
@@ -296,7 +356,6 @@ function fadeOutAt(el, rect) {
     margin: "0",
     zIndex: 6, // under the sticky bars
     pointerEvents: "none",
-    animation: "none",
   });
   document.body.appendChild(el);
   const remove = () => el.remove();
@@ -424,10 +483,30 @@ try {
 linksChanged();
 
 // Per-post "copy links" button.
-function copyLinks(btn) {
-  navigator.clipboard.writeText(btn.dataset.links || "").then(() => {
-    showToast({ message: "Links copied to clipboard.", level: "success" });
-  });
+async function copyLinks(btn) {
+  const done = await copyText(btn.dataset.links);
+  showToast(
+    done
+      ? { message: "Links copied to clipboard.", level: "success" }
+      : { message: "The browser did not allow copying. Use “direct link” on each item instead.", level: "error" }
+  );
+}
+
+async function copyText(text) {
+  if (navigator.clipboard) {
+    return navigator.clipboard.writeText(text).then(() => true, () => false);
+  }
+  // Browsers offer the clipboard only over https; at home this page usually
+  // comes from a plain http://server:port address.
+  const box = document.createElement("textarea");
+  box.value = text;
+  box.style.position = "fixed";
+  box.style.opacity = "0";
+  document.body.appendChild(box);
+  box.select();
+  const done = document.execCommand("copy");
+  box.remove();
+  return done;
 }
 
 // --- notification bell -------------------------------------------------------

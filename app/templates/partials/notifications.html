@@ -1,15 +1,15 @@
-{% if not jobs %}
+{% if jobs.is_empty() %}
 <p class="queue-empty">No jobs yet.</p>
 {% else %}
 <ul class="job-list">
   {% for job in jobs %}
   <li class="job-row">
     <span class="job-icon job-{{ job.status }}">
-      {%- if job.status == 'success' %}&#10003;{% elif job.status == 'failed' %}&#10007;{% else %}&#9888;{% endif -%}
+      {%- if job.status == "success" %}&#10003;{% elif job.status == "failed" %}&#10007;{% else %}&#9888;{% endif -%}
     </span>
     <span class="job-body">
       <span class="job-label">{{ job.label }}</span>
-      <span class="job-detail">{{ job.detail }}{% if job.status == 'failed' or job.status == 'partial' %} — see the log file for full details{% endif %}</span>
+      <span class="job-detail">{{ job.detail }}{% if job.status != "success" %} — see the log file for full details{% endif %}</span>
     </span>
     <span class="job-time">{{ job.finished_at }}</span>
   </li>

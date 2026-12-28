@@ -3,7 +3,9 @@ CLAUDE.md
 STYLE.md
 plan.md
 
-# Python
+/target
+
+# Left over from the Python version
 .venv/
 __pycache__/
 *.pyc

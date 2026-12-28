@@ -299,7 +299,6 @@ body {
   border-radius: var(--radius);
   padding: 1rem 1.25rem;
   margin-bottom: 1rem;
-  animation: card-in 0.3s ease;
 }
 
 @keyframes card-in {
@@ -309,9 +308,10 @@ body {
 
 /* --- queue motion -------------------------------------------------------- */
 /* Mid-batch the list is morphed in place (idiomorph): untouched cards do not
-   move, repaint, or replay animations — chips just tick over. Exit motion is
-   choreographed in app.js: single-card removal collapses smoothly, and a
-   completed batch sweeps its cards into the History tab in one animation. */
+   move, repaint, or replay animations — chips just tick over. The rest is
+   choreographed in app.js: new cards rise in once, single-card removal
+   collapses smoothly, and a completed batch sweeps its cards into the History
+   tab in one animation. */
 
 .sweep-pulse {
   animation: sweep-pulse 0.4s cubic-bezier(0.4, 0, 0.2, 1);
@@ -792,6 +792,9 @@ body {
   z-index: 100;
   max-width: min(24rem, calc(100vw - 2.5rem));
 }
+
+/* the open settings drawer has buttons where notices would sit */
+.settings-panel.open ~ .content .toasts { right: auto; left: 1.25rem; }
 
 .toast {
   background: var(--charcoal);

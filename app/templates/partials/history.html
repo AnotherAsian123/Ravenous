@@ -1,7 +1,50 @@
-{% if not posts and not q %}
+{% if offset == 0 && posts.is_empty() %}
+{% if q.is_empty() %}
 <p class="queue-empty">Nothing downloaded yet.</p>
-{% elif not posts %}
-<p class="queue-empty">No matches for &ldquo;{{ q }}&rdquo;.</p>
 {% else %}
-{% include "partials/history_page.html" %}
+<p class="queue-empty">No matches for &ldquo;{{ q }}&rdquo;.</p>
+{% endif %}
+{% endif %}
+{% for post in posts %}
+<article class="post-card history-card" id="history-{{ post.tweet_id }}">
+  <div class="post-head">
+    <div class="post-author">
+      <span class="post-name">{{ post.name() }}</span>
+      <a class="post-handle" href="https://x.com/{{ post.author_handle }}" target="_blank" rel="noopener">@{{ post.author_handle }}</a>
+      <span class="history-when">downloaded {{ post.downloaded_at }}</span>
+    </div>
+    <div class="post-actions">
+      <a class="btn btn-ghost" href="{{ post.url }}" target="_blank" rel="noopener">Open</a>
+      <button class="btn btn-ghost"
+              hx-post="/api/history/{{ post.tweet_id }}/requeue"
+              hx-swap="none">Download again</button>
+    </div>
+  </div>
+  {% if !post.text.is_empty() %}<p class="post-text">{{ post.text }}</p>{% endif %}
+  <div class="media-row">
+    {% for m in post.media %}
+    <div class="media-chip media-done">
+      {% if m.kind == "photo" %}
+      <img class="media-thumb" src="{{ m.thumbnail_url }}" alt="media {{ m.idx }}" loading="lazy">
+      {% else %}
+      <div class="media-thumb media-thumb-video" {% if !m.thumbnail_url.is_empty() %}style="background-image:url('{{ m.thumbnail_url }}')"{% endif %}>
+        <span class="media-play">&#9654;</span>
+      </div>
+      {% endif %}
+      <div class="media-meta">
+        <span class="media-kind">{{ m.kind }} · {{ m.ext }}</span>
+        <span class="media-path" title="{{ m.dest_path }}">{{ m.dest_path }}</span>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</article>
+{% endfor %}
+{% if let Some(next) = next %}
+<button class="btn btn-ghost history-more"
+        hx-get="/api/history?q={{ q | urlencode }}&amp;offset={{ next }}"
+        hx-target="this" hx-swap="outerHTML">
+  Show more
+  <span class="htmx-indicator spinner" aria-hidden="true"></span>
+</button>
 {% endif %}

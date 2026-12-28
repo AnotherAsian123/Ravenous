@@ -2,7 +2,7 @@
   <input name="handle" placeholder="@handle" autocomplete="off">
   <button type="submit" class="btn btn-ghost">Watch</button>
 </form>
-{% if accounts %}
+{% if !accounts.is_empty() %}
 <ul class="watch-list">
   {% for account in accounts %}
   <li class="watch-row">

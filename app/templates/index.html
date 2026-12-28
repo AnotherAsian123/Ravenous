@@ -6,22 +6,18 @@
          ondragleave="this.classList.remove('dragover')"
          ondrop="handleDrop(event)"
          onclick="document.getElementById('ingest-text').focus()">
-  <p class="dropzone-title">Drop a Twitter / X post link here</p>
-  <p class="dropzone-hint">or paste links below — several at once is fine</p>
-  <form id="ingest-form" class="ingest-form" hx-ext="morph"
-        hx-post="/api/ingest" hx-target="#queue-body" hx-swap="morph:innerHTML"
-        hx-on::after-request="if(event.detail.successful) this.reset()">
-    <textarea id="ingest-text" name="text" rows="2"
-              placeholder="https://x.com/&hellip;/status/&hellip;"
-              onpaste="setTimeout(() => maybeAutoSubmit(this), 50)"></textarea>
+  <p class="dropzone-title">Drop Twitter / X post links here</p>
+  <p class="dropzone-hint">or paste them below, one after another, then add them all at once</p>
+  <form id="ingest-form" class="ingest-form" data-link-pattern="{{ crate::resolver::TWEET_LINK_PATTERN }}">
+    <textarea id="ingest-text" name="text" rows="2" autocomplete="off"
+              placeholder="https://x.com/&hellip;/status/&hellip;"></textarea>
     <div class="ingest-controls">
       <label class="thread-toggle" title="Also grab the author's own replies in this thread">
         <input type="checkbox" name="thread_mode" value="true"> Thread mode
       </label>
-      <button type="submit" class="btn btn-primary">
-        Add to queue
-        <span class="htmx-indicator spinner" aria-hidden="true"></span>
-      </button>
+      <span class="ingest-status" id="ingest-status" role="status"></span>
+      <button type="submit" class="btn btn-primary" id="ingest-submit"
+              title="Ctrl+Enter also works">Add to queue</button>
     </div>
   </form>
 </section>
@@ -29,7 +25,7 @@
 <section class="queue" x-data="{ tab: 'queue' }" hx-ext="morph">
   <div class="tab-bar">
     <button class="tab" :class="{ active: tab === 'queue' }" @click="tab = 'queue'">Queue</button>
-    <button class="tab" :class="{ active: tab === 'digest' }" @click="tab = 'digest'">Digest</button>
+    <button class="tab" id="tab-digest" :class="{ active: tab === 'digest' }" @click="tab = 'digest'">Digest</button>
     <button class="tab" id="tab-history" :class="{ active: tab === 'history' }" @click="tab = 'history'">History</button>
   </div>
 
@@ -55,23 +51,28 @@
     <div class="queue-head">
       <h2 class="queue-title">Daily digest</h2>
     </div>
-    <div id="digest-body" hx-get="/api/digest" hx-trigger="load, sse-digest from:body"
+    <!-- loaded when the tab is first opened -->
+    <div id="digest-body" hx-get="/api/digest" hx-trigger="click from:#tab-digest once, sse-digest from:body"
          hx-swap="morph:innerHTML"></div>
   </div>
 
   <div x-show="tab === 'history'" x-cloak>
     <div class="queue-head">
       <h2 class="queue-title">History</h2>
-      <input class="history-search" type="search" name="q" placeholder="search account, text, or post id"
-             hx-get="/api/history" hx-target="#history-body" hx-swap="innerHTML"
+      <input class="history-search" id="history-search" type="search" name="q"
+             placeholder="search account, text, or post id"
+             hx-get="/api/history" hx-target="#history-body" hx-swap="morph:innerHTML"
              hx-trigger="input changed delay:300ms, search">
     </div>
-    <!-- refreshes on job completions (sse-history), not on every queue tick -->
-    <div id="history-body" hx-get="/api/history" hx-trigger="load, sse-history from:body delay:300ms"
-         hx-swap="morph:innerHTML"></div>
+    <!-- Loaded when the tab is first opened, then again on job completions (sse-history),
+         not on every queue tick. Keeps the search and the pages already open. -->
+    <div id="history-body" hx-get="/api/history" hx-include="#history-search"
+         hx-vals="js:{ shown: document.querySelectorAll('.history-card').length }"
+         hx-trigger="click from:#tab-history once, sse-history from:body delay:300ms"
+         hx-swap="morph:innerHTML" hx-disinherit="*"></div>
   </div>
 </section>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
-<script src="/static/js/app.js?v={{ asset_stamp }}"></script>
+<script src="/static/js/app.js?v={{ crate::web::assets::stamp() }}"></script>
 {% endblock %}

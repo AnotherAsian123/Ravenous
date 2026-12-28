@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "ERROR: this tool always fails" >&2
+exit 3

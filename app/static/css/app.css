@@ -171,6 +171,21 @@ body {
   flex-wrap: wrap;
 }
 
+.ingest-status { font-size: 0.85rem; color: var(--icy); }
+
+.ingest-status:not(:empty)::before {
+  content: "";
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 0.5em;
+  vertical-align: -0.1em;
+  border: 2px solid rgb(166 217 247 / 0.3);
+  border-top-color: var(--icy);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
 .thread-toggle {
   display: flex;
   align-items: center;
@@ -284,7 +299,6 @@ body {
   border-radius: var(--radius);
   padding: 1rem 1.25rem;
   margin-bottom: 1rem;
-  animation: card-in 0.3s ease;
 }
 
 @keyframes card-in {
@@ -294,9 +308,10 @@ body {
 
 /* --- queue motion -------------------------------------------------------- */
 /* Mid-batch the list is morphed in place (idiomorph): untouched cards do not
-   move, repaint, or replay animations — chips just tick over. Exit motion is
-   choreographed in app.js: single-card removal collapses smoothly, and a
-   completed batch sweeps its cards into the History tab in one animation. */
+   move, repaint, or replay animations — chips just tick over. The rest is
+   choreographed in app.js: new cards rise in once, single-card removal
+   collapses smoothly, and a completed batch sweeps its cards into the History
+   tab in one animation. */
 
 .sweep-pulse {
   animation: sweep-pulse 0.4s cubic-bezier(0.4, 0, 0.2, 1);
@@ -401,6 +416,33 @@ body {
 .status-downloading { color: var(--sapphire); }
 .status-done { color: var(--aqua); }
 .status-failed { color: var(--failure); }
+
+.media-remove {
+  flex-shrink: 0;
+  align-self: flex-start;
+  margin-left: auto;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--pale);
+  font-size: 0.75rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.media-remove:hover,
+.media-remove:focus-visible { background: var(--failure); color: #fff; }
+
+/* hidden, not gone, while an item downloads: chips must not change width
+   mid-batch */
+.media-remove:disabled { visibility: hidden; }
+
+@media (pointer: coarse) {
+  .media-remove { width: 2.5rem; height: 2.5rem; font-size: 0.95rem; }
+}
 
 /* --- tabs -------------------------------------------------------------- */
 
@@ -751,6 +793,9 @@ body {
   max-width: min(24rem, calc(100vw - 2.5rem));
 }
 
+/* the open settings drawer has buttons where notices would sit */
+.settings-panel.open ~ .content .toasts { right: auto; left: 1.25rem; }
+
 .toast {
   background: var(--charcoal);
   color: var(--icy);
@@ -787,6 +832,9 @@ body {
 
 @media (max-width: 540px) {
   .dropzone { padding: 2.25rem 1rem; }
+
+  /* its own row under the button, so the button never jumps */
+  .ingest-status:not(:empty) { order: 1; flex-basis: 100%; }
 
   .queue-head {
     flex-direction: column;

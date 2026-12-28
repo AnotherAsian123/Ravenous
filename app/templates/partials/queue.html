@@ -1,39 +1,47 @@
-{% if not posts %}
+{% if posts.is_empty() %}
 <p class="queue-empty">Nothing queued yet.</p>
 {% else %}
 {% for post in posts %}
 <article class="post-card" id="post-{{ post.tweet_id }}">
   <div class="post-head">
     <div class="post-author">
-      <span class="post-name">{{ post.author_name or post.author_handle }}</span>
+      <span class="post-name">{{ post.name() }}</span>
       <a class="post-handle" href="https://x.com/{{ post.author_handle }}" target="_blank" rel="noopener">@{{ post.author_handle }}</a>
-      {% if post.reposted_by %}<span class="post-repost" title="Retweeted by @{{ post.reposted_by }}">&#8635; via @{{ post.reposted_by }}</span>{% endif %}
+      {% if let Some(reposter) = post.reposted_by %}<span class="post-repost" title="Retweeted by @{{ reposter }}">&#8635; via @{{ reposter }}</span>{% endif %}
     </div>
     <div class="post-actions">
+      {% if post.skipped > 0 %}
+      <button class="btn btn-ghost media-restore" title="Put back what you removed from this post"
+              onclick="restoreMedia('{{ post.tweet_id }}')">Restore {{ post.skipped }}</button>
+      {% endif %}
       <button class="btn btn-ghost" title="Copy media links"
-              data-links="{{ post.media | map(attribute='url') | join('\n') }}"
+              data-links="{{ post.links() }}"
               onclick="copyLinks(this)">Copy links</button>
       <a class="btn btn-ghost" href="{{ post.url }}" target="_blank" rel="noopener">Open</a>
-      <button class="btn btn-ghost btn-danger" title="Remove from queue"
+      <button class="btn btn-ghost btn-danger" title="Remove whole post from queue"
               onclick="removeCard(this, '{{ post.tweet_id }}')">&#10005;</button>
     </div>
   </div>
-  {% if post.text %}<p class="post-text">{{ post.text }}</p>{% endif %}
+  {% if !post.text.is_empty() %}<p class="post-text">{{ post.text }}</p>{% endif %}
   <div class="media-row">
     {% for m in post.media %}
-    <div class="media-chip media-{{ m.status }}">
-      {% if m.kind == 'photo' %}
+    <div class="media-chip media-{{ m.status }}" id="media-{{ m.id }}">
+      {% if m.kind == "photo" %}
       <img class="media-thumb" src="{{ m.thumbnail_url }}" alt="media {{ m.idx }}" loading="lazy">
       {% else %}
-      <div class="media-thumb media-thumb-video" {% if m.thumbnail_url %}style="background-image:url('{{ m.thumbnail_url }}')"{% endif %}>
+      <div class="media-thumb media-thumb-video" {% if !m.thumbnail_url.is_empty() %}style="background-image:url('{{ m.thumbnail_url }}')"{% endif %}>
         <span class="media-play">&#9654;</span>
       </div>
       {% endif %}
       <div class="media-meta">
-        <span class="media-kind">{{ m.kind }} · {{ m.ext }}{% if m.width %} · {{ m.width }}&#215;{{ m.height }}{% endif %}</span>
+        <span class="media-kind">{{ m.kind }} · {{ m.ext }}{% if m.width > 0 %} · {{ m.width }}&#215;{{ m.height }}{% endif %}</span>
         <a class="media-link" href="{{ m.url }}" target="_blank" rel="noopener" title="{{ m.url }}">direct link</a>
         <span class="media-status status-{{ m.status }}">{{ m.status }}</span>
       </div>
+      <button class="media-remove" title="Don't download this one"
+              aria-label="Remove {{ m.kind }} {{ m.idx }} from the queue"
+              onclick="removeMedia('{{ post.tweet_id }}', {{ m.idx }})"
+              {% if m.status != "pending" && m.status != "failed" %}disabled{% endif %}>&#10005;</button>
     </div>
     {% endfor %}
   </div>

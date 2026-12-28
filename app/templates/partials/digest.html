@@ -1,8 +1,8 @@
-{% if not watched %}
+{% if !watching %}
 <p class="queue-empty">No watched accounts yet — add some in Settings &rarr; Watched accounts.</p>
-{% elif not has_cookies %}
+{% elif !has_cookies %}
 <p class="queue-empty">Watch mode needs Twitter cookies — upload them in Settings &rarr; Cookies.</p>
-{% elif not days %}
+{% elif days.is_empty() %}
 <p class="queue-empty">Nothing fetched yet. The digest updates daily, or press &ldquo;Fetch now&rdquo; in Settings.</p>
 {% else %}
 <form id="digest-form" x-data="{ selected: 0, lightbox: null }"
@@ -16,24 +16,25 @@
     </button>
   </div>
 
-  {% for date, accounts in days.items() %}
+  {% for day in days %}
   <section class="digest-day">
-    <h3 class="digest-date">{{ date }}</h3>
-    {% for handle, items in accounts.items() %}
+    <h3 class="digest-date">{{ day.date }}</h3>
+    {% for account in day.accounts %}
     <div class="digest-account">
       <h4 class="digest-handle">
-        <a href="https://x.com/{{ handle }}" target="_blank" rel="noopener">@{{ handle }}</a>
-        <span class="digest-n">{{ items | length }} item{{ 's' if items | length != 1 }}</span>
+        <a href="https://x.com/{{ account.handle }}" target="_blank" rel="noopener">@{{ account.handle }}</a>
+        <span class="digest-n">{{ account.items.len() }} item{% if account.items.len() != 1 %}s{% endif %}</span>
       </h4>
       <div class="digest-grid">
-        {% for item in items %}
+        {% for item in account.items %}
         <div class="tile {% if item.queued %}tile-queued{% endif %}">
           <label class="tile-check">
             <input type="checkbox" name="ids" value="{{ item.id }}" {% if item.queued %}disabled{% endif %}>
           </label>
-          {% if item.kind == 'photo' and item.thumb_path %}
-          <img class="tile-img" src="/thumbs/{{ item.thumb_path }}" alt="@{{ handle }} media" loading="lazy"
-               @click="lightbox = { url: '{{ item.preview_url }}', handle: '{{ handle }}', link: '{{ item.tweet_url }}' }">
+          {% if item.kind == "photo" && !item.thumb_path.is_empty() %}
+          <img class="tile-img" src="/thumbs/{{ item.thumb_path }}" alt="@{{ account.handle }} media" loading="lazy"
+               data-url="{{ item.preview_url }}" data-handle="{{ account.handle }}" data-link="{{ item.tweet_url }}"
+               @click="lightbox = { ...$el.dataset }">
           {% else %}
           <a class="tile-img tile-video" href="{{ item.tweet_url }}" target="_blank" rel="noopener"
              title="Video — open post to preview">
@@ -56,7 +57,8 @@
         <div class="lightbox-bar">
           <span x-text="'@' + lightbox.handle"></span>
           <a class="btn btn-ghost" :href="lightbox.link" target="_blank" rel="noopener">Open post</a>
-          <button type="button" class="btn btn-ghost" @click="lightbox = null">Close</button>
+          <!-- .stop: htmx would look for the form of a button that is gone by then -->
+          <button type="button" class="btn btn-ghost" @click.stop="lightbox = null">Close</button>
         </div>
       </div>
     </div>

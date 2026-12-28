@@ -1,0 +1,11 @@
+#!/bin/sh
+# Stand-in for gallery-dl -j: prints <cookie folder>/<name>.json, where the name
+# is the account or post id in the address.
+while [ $# -gt 1 ]; do
+    [ "$1" = --cookies ] && folder=${2%/*}
+    shift
+done
+name=${1%/media}
+name=${name##*/}
+[ -f "$folder/$name.json" ] || { echo "error: 401 Unauthorized" >&2; exit 1; }
+cat "$folder/$name.json"

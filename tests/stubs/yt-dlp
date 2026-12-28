@@ -1,0 +1,8 @@
+#!/bin/sh
+# Stand-in for yt-dlp: writes its arguments as the video.
+all="$*"
+while [ $# -gt 0 ]; do
+    [ "$1" = -o ] && template=$2
+    shift
+done
+printf 'yt-dlp %s\n' "$all" > "${template%'%(ext)s'}mp4"

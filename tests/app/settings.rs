@@ -61,5 +61,8 @@ async fn open_pages_hear_about_changes() {
         heard.push_str(&String::from_utf8_lossy(&stream.next().await.unwrap().unwrap()));
     }
     assert!(heard.starts_with("event: hello\ndata: 1\n\nevent: queue\ndata: 1\n\n"), "{heard}");
-    assert!(heard.contains("event: media\ndata: {\"id\":1,\"status\":\"done\"}\n\n"), "{heard}");
+    assert!(
+        heard.contains("event: media\ndata: {\"id\":1,\"status\":\"done\",\"job\":1}\n\n"),
+        "{heard}"
+    );
 }

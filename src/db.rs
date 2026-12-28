@@ -1,16 +1,16 @@
 //! SQLite persistence (single file in CONFIG_DIR, survives restarts).
 //!
 //! The file is shared with Ravenous 1.x: everything added here is a column,
-//! index or trigger the old version ignores, so going back stays possible.
+//! table, index or trigger the old version ignores, so going back stays possible.
 
 use std::{
     collections::HashMap,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
 use anyhow::Context;
-use chrono::{Local, NaiveDateTime};
+use chrono::{DateTime, Local, NaiveDateTime};
 use rusqlite::{Connection, OptionalExtension, Row, named_params, params};
 
 use crate::resolver::Post;
@@ -82,6 +82,24 @@ CREATE TABLE IF NOT EXISTS jobs (
     finished_at TEXT,
     seen INTEGER NOT NULL DEFAULT 0
 );
+
+-- What each download job did with each file, for its report. A record of its
+-- own, because the file may since have been retried by a later job, or its post
+-- removed. status: downloading -> done | failed, or 'interrupted' by a restart.
+CREATE TABLE IF NOT EXISTS job_items (
+    job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    media_id INTEGER NOT NULL,
+    tweet_id TEXT NOT NULL,
+    idx INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    author_handle TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'downloading',
+    dest_path TEXT NOT NULL DEFAULT '',
+    error_summary TEXT NOT NULL DEFAULT '',
+    error_detail TEXT NOT NULL DEFAULT '',
+    finished_at TEXT,
+    PRIMARY KEY (job_id, media_id)
+);
 ";
 
 /// `posts.downloaded_at` is set exactly while a post belongs in History: nothing
@@ -95,6 +113,13 @@ const DOWNLOADED_AT: &str = "
 
 const NOW: &str = "strftime('%Y-%m-%d %H:%M:%f', 'now')";
 const JOBS_CAP: i64 = 500;
+
+/// Jobs with the number of files they have, saved and could not save.
+const JOB: &str = "
+    SELECT j.id, j.kind, j.label, j.status, j.detail, j.started_at, j.finished_at,
+           COUNT(i.media_id), COALESCE(SUM(i.status = 'done'), 0),
+           COALESCE(SUM(i.status = 'failed'), 0)
+    FROM jobs j LEFT JOIN job_items i ON i.job_id = j.id";
 
 /// Queued items with their post, for the downloader. `?1` is a JSON list of ids.
 const CLAIMED: &str = "
@@ -163,11 +188,33 @@ pub struct Card {
 
 #[derive(Clone, Debug)]
 pub struct Job {
+    pub id: i64,
     pub kind: String,
     pub label: String,
     pub status: String,
     pub detail: String,
-    pub finished_at: String,
+    pub started: Option<DateTime<Local>>,
+    /// None while it runs.
+    pub finished: Option<DateTime<Local>>,
+    pub total: i64,
+    pub done: i64,
+    pub failed: i64,
+}
+
+/// What a download job did with one file.
+#[derive(Clone, Debug)]
+pub struct JobItem {
+    pub tweet_id: String,
+    pub idx: i64,
+    pub kind: String,
+    pub author_handle: String,
+    pub status: String,
+    pub dest_path: String,
+    pub error_summary: String,
+    pub error_detail: String,
+    pub finished: Option<DateTime<Local>>,
+    /// Empty if the post has been removed since.
+    pub text: String,
 }
 
 #[derive(Clone, Debug)]
@@ -203,11 +250,32 @@ type Sql<T> = rusqlite::Result<T>;
 pub struct Db(Arc<Mutex<Connection>>);
 
 /// Stored times are UTC; people read them in their own time zone.
+fn local(utc: &str) -> Option<DateTime<Local>> {
+    let time = NaiveDateTime::parse_from_str(utc, "%Y-%m-%d %H:%M:%S%.f").ok()?;
+    Some(time.and_utc().with_timezone(&Local))
+}
+
 fn local_time(utc: &str) -> String {
-    match NaiveDateTime::parse_from_str(utc, "%Y-%m-%d %H:%M:%S%.f") {
-        Ok(t) => t.and_utc().with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string(),
-        Err(_) => utc.to_owned(),
+    local(utc).map_or_else(|| utc.to_owned(), |t| t.format("%Y-%m-%d %H:%M").to_string())
+}
+
+/// Which posts a search in History finds; `:like` is always used.
+fn history_filter(search: &str) -> (&'static str, String) {
+    let search = search.trim();
+    let mut like = String::with_capacity(search.len() + 2);
+    for c in search.chars() {
+        if matches!(c, '%' | '_' | '\\') {
+            like.push('\\'); // handles are full of underscores
+        }
+        like.push(c);
     }
+    let filter = if like.is_empty() {
+        "AND :like != ''"
+    } else {
+        "AND (author_handle LIKE :like ESCAPE '\\' OR author_name LIKE :like ESCAPE '\\'
+              OR text LIKE :like ESCAPE '\\' OR tweet_id LIKE :like ESCAPE '\\')"
+    };
+    (filter, format!("%{like}%"))
 }
 
 fn json_list<T: serde::Serialize>(values: &[T]) -> String {
@@ -230,11 +298,16 @@ fn card(row: &Row) -> Sql<Card> {
 
 fn job(row: &Row) -> Sql<Job> {
     Ok(Job {
-        kind: row.get(0)?,
-        label: row.get(1)?,
-        status: row.get(2)?,
-        detail: row.get(3)?,
-        finished_at: local_time(&row.get::<_, Option<String>>(4)?.unwrap_or_default()),
+        id: row.get(0)?,
+        kind: row.get(1)?,
+        label: row.get(2)?,
+        status: row.get(3)?,
+        detail: row.get(4)?,
+        started: local(row.get_ref(5)?.as_str()?),
+        finished: row.get::<_, Option<String>>(6)?.as_deref().and_then(local),
+        total: row.get(7)?,
+        done: row.get(8)?,
+        failed: row.get(9)?,
     })
 }
 
@@ -304,6 +377,7 @@ fn migrate(db: &Connection) -> Sql<()> {
 fn recover(db: &Connection) -> Sql<()> {
     let items =
         db.execute("UPDATE media_items SET status = 'pending' WHERE status = 'downloading'", [])?;
+    db.execute("UPDATE job_items SET status = 'interrupted' WHERE status = 'downloading'", [])?;
     db.execute(
         "UPDATE jobs SET status = 'failed', finished_at = datetime('now'),
          detail = CASE kind WHEN 'download' THEN 'Interrupted by a restart; the rest is back in the queue'
@@ -520,26 +594,44 @@ impl Db {
         .await
     }
 
-    pub async fn set_media_done(&self, id: i64, dest_path: String) -> anyhow::Result<()> {
+    pub async fn set_media_done(&self, job: i64, id: i64, dest_path: String) -> anyhow::Result<()> {
         self.run(move |db| {
-            db.prepare_cached(&format!(
+            let tx = db.transaction()?;
+            tx.prepare_cached(&format!(
                 "UPDATE media_items SET status = 'done', dest_path = ?, error_summary = '',
                  finished_at = {NOW} WHERE id = ?"
             ))?
-            .execute(params![dest_path, id])
-            .map(drop)
+            .execute(params![dest_path, id])?;
+            tx.prepare_cached(&format!(
+                "UPDATE job_items SET status = 'done', dest_path = ?, finished_at = {NOW}
+                 WHERE job_id = ? AND media_id = ?"
+            ))?
+            .execute(params![dest_path, job, id])?;
+            tx.commit()
         })
         .await
     }
 
-    pub async fn set_media_failed(&self, id: i64, summary: String) -> anyhow::Result<()> {
+    pub async fn set_media_failed(
+        &self,
+        job: i64,
+        id: i64,
+        summary: String,
+        detail: String,
+    ) -> anyhow::Result<()> {
         self.run(move |db| {
-            db.prepare_cached(&format!(
+            let tx = db.transaction()?;
+            tx.prepare_cached(&format!(
                 "UPDATE media_items SET status = 'failed', error_summary = ?,
                  finished_at = {NOW} WHERE id = ?"
             ))?
-            .execute(params![summary, id])
-            .map(drop)
+            .execute(params![summary, id])?;
+            tx.prepare_cached(&format!(
+                "UPDATE job_items SET status = 'failed', error_summary = ?, error_detail = ?,
+                 finished_at = {NOW} WHERE job_id = ? AND media_id = ?"
+            ))?
+            .execute(params![summary, detail, job, id])?;
+            tx.commit()
         })
         .await
     }
@@ -554,22 +646,8 @@ impl Db {
         limit: usize,
         offset: usize,
     ) -> anyhow::Result<(Vec<Card>, bool)> {
-        let search = search.trim();
-        let mut like = String::with_capacity(search.len() + 2);
-        for c in search.chars() {
-            if matches!(c, '%' | '_' | '\\') {
-                like.push('\\'); // handles are full of underscores
-            }
-            like.push(c);
-        }
-        let like = format!("%{like}%");
+        let (filter, like) = history_filter(search);
         self.run(move |db| {
-            let filter = if like == "%%" {
-                "AND :like != ''"
-            } else {
-                "AND (author_handle LIKE :like ESCAPE '\\' OR author_name LIKE :like ESCAPE '\\'
-                      OR text LIKE :like ESCAPE '\\' OR tweet_id LIKE :like ESCAPE '\\')"
-            };
             let mut cards: Vec<Card> = db
                 .prepare_cached(&format!(
                     "SELECT {CARD} FROM posts WHERE downloaded_at IS NOT NULL {filter}
@@ -583,6 +661,36 @@ impl Db {
             let has_more = cards.len() > limit;
             cards.truncate(limit);
             Ok((attach_media(db, cards)?, has_more))
+        })
+        .await
+    }
+
+    /// How many files all pages of [`Self::history`] hold together.
+    pub async fn history_files(&self, search: &str) -> anyhow::Result<i64> {
+        let (filter, like) = history_filter(search);
+        self.run(move |db| {
+            db.prepare_cached(&format!(
+                "SELECT COUNT(*) FROM media_items WHERE status = 'done' AND tweet_id IN
+                 (SELECT tweet_id FROM posts WHERE downloaded_at IS NOT NULL {filter})"
+            ))?
+            .query_row(named_params! {":like": like}, |r| r.get(0))
+        })
+        .await
+    }
+
+    /// Kind and path of a downloaded file; None if it was never downloaded.
+    pub async fn saved_file(
+        &self,
+        tweet_id: String,
+        idx: i64,
+    ) -> anyhow::Result<Option<(String, PathBuf)>> {
+        self.run(move |db| {
+            db.prepare_cached(
+                "SELECT kind, dest_path FROM media_items
+                 WHERE tweet_id = ? AND idx = ? AND dest_path != ''",
+            )?
+            .query_row(params![tweet_id, idx], |r| Ok((r.get(0)?, r.get::<_, String>(1)?.into())))
+            .optional()
         })
         .await
     }
@@ -772,6 +880,22 @@ impl Db {
         .await
     }
 
+    /// Notes what a download job is about to fetch, for its report.
+    pub async fn add_job_items(&self, job: i64, items: &[Item]) -> anyhow::Result<()> {
+        let ids = json_list(&items.iter().map(|item| item.id).collect::<Vec<_>>());
+        self.run(move |db| {
+            db.execute(
+                "INSERT INTO job_items (job_id, media_id, tweet_id, idx, kind, author_handle)
+                 SELECT ?1, m.id, m.tweet_id, m.idx, m.kind, p.author_handle
+                 FROM json_each(?2) claimed JOIN media_items m ON m.id = claimed.value
+                 JOIN posts p ON p.tweet_id = m.tweet_id ORDER BY claimed.key",
+                params![job, ids],
+            )
+            .map(drop)
+        })
+        .await
+    }
+
     pub async fn finish_job(
         &self,
         id: i64,
@@ -779,12 +903,12 @@ impl Db {
         detail: String,
     ) -> anyhow::Result<Job> {
         self.run(move |db| {
-            let finished = db.query_row(
-                "UPDATE jobs SET status = ?, detail = ?, finished_at = datetime('now') WHERE id = ?
-                 RETURNING kind, label, status, detail, finished_at",
+            db.execute(
+                "UPDATE jobs SET status = ?, detail = ?, finished_at = datetime('now') WHERE id = ?",
                 params![status, detail, id],
-                job,
             )?;
+            let finished =
+                db.query_row(&format!("{JOB} WHERE j.id = ? GROUP BY j.id"), [id], job)?;
             db.execute(
                 "DELETE FROM jobs WHERE id NOT IN (SELECT id FROM jobs ORDER BY id DESC LIMIT ?)",
                 [JOBS_CAP],
@@ -794,14 +918,52 @@ impl Db {
         .await
     }
 
-    pub async fn jobs(&self, limit: i64) -> anyhow::Result<Vec<Job>> {
+    /// The latest jobs, newest first.
+    pub async fn jobs(&self, limit: i64, with_running: bool) -> anyhow::Result<Vec<Job>> {
         self.run(move |db| {
-            db.prepare_cached(
-                "SELECT kind, label, status, detail, finished_at FROM jobs
-                 WHERE finished_at IS NOT NULL ORDER BY id DESC LIMIT ?",
-            )?
-            .query_map([limit], job)?
+            db.prepare_cached(&format!(
+                "{JOB} WHERE j.id IN (SELECT id FROM jobs WHERE finished_at IS NOT NULL OR ?
+                                      ORDER BY id DESC LIMIT ?)
+                 GROUP BY j.id ORDER BY j.id DESC"
+            ))?
+            .query_map(params![with_running, limit], job)?
             .collect()
+        })
+        .await
+    }
+
+    /// One job and its files, in the order they were queued. None once the job
+    /// is too old to be kept.
+    pub async fn job_report(&self, id: i64) -> anyhow::Result<Option<(Job, Vec<JobItem>)>> {
+        self.run(move |db| {
+            let found = db
+                .prepare_cached(&format!("{JOB} WHERE j.id = ? GROUP BY j.id"))?
+                .query_row([id], job)
+                .optional()?;
+            let Some(found) = found else { return Ok(None) };
+            let items = db
+                .prepare_cached(
+                    "SELECT i.tweet_id, i.idx, i.kind, i.author_handle, i.status, i.dest_path,
+                            i.error_summary, i.error_detail, i.finished_at, COALESCE(p.text, '')
+                     FROM job_items i LEFT JOIN posts p ON p.tweet_id = i.tweet_id
+                     WHERE i.job_id = ? ORDER BY i.rowid",
+                )?
+                .query_map([id], |r| {
+                    Ok(JobItem {
+                        tweet_id: r.get(0)?,
+                        idx: r.get(1)?,
+                        kind: r.get(2)?,
+                        author_handle: r.get(3)?,
+                        status: r.get(4)?,
+                        dest_path: r.get(5)?,
+                        error_summary: r.get(6)?,
+                        error_detail: r.get(7)?,
+                        finished: r.get::<_, Option<String>>(8)?.as_deref().and_then(local),
+                        text: r.get(9)?,
+                    })
+                })?
+                .collect::<Sql<_>>()?;
+            Ok(Some((found, items)))
         })
         .await
     }
@@ -881,14 +1043,14 @@ mod tests {
         let (_dir, db) = open();
         db.add_post(post("800", &["photo"])).await.unwrap();
         let old = db.claim_all().await.unwrap();
-        db.set_media_done(old[0].id, "/x/800_1.jpg".into()).await.unwrap();
+        db.set_media_done(0, old[0].id, "/x/800_1.jpg".into()).await.unwrap();
         assert!(queued(&db).await.is_empty());
         std::thread::sleep(std::time::Duration::from_millis(5));
 
         db.add_post(post("900", &["photo"])).await.unwrap();
         let job = db.create_job("download", "Batch".into()).await.unwrap();
         let new = db.claim_all().await.unwrap();
-        db.set_media_done(new[0].id, "/x/900_1.jpg".into()).await.unwrap();
+        db.set_media_done(job, new[0].id, "/x/900_1.jpg".into()).await.unwrap();
         assert_eq!(queued(&db).await, ["900"]);
 
         db.finish_job(job, "success", "1 downloaded".into()).await.unwrap();
@@ -941,7 +1103,7 @@ mod tests {
         let claimed = db.claim_all().await.unwrap();
         assert_eq!(claimed.iter().map(|i| i.idx).collect::<Vec<_>>(), [1]); // a removed one never starts
         assert!(!db.skip_media("70".into(), 1).await.unwrap());
-        db.set_media_done(claimed[0].id, "/x/70_1.jpg".into()).await.unwrap();
+        db.set_media_done(0, claimed[0].id, "/x/70_1.jpg".into()).await.unwrap();
         assert!(!db.skip_media("70".into(), 1).await.unwrap());
         assert!(!db.skip_media("70".into(), 9).await.unwrap());
         assert_eq!(db.history("", 60, 0).await.unwrap().0[0].skipped, 1);
@@ -978,7 +1140,7 @@ mod tests {
 
         let db = Db::open(&path).unwrap();
         assert_eq!(db.queue().await.unwrap()[0].media[0].status, "pending");
-        assert!(db.jobs(30).await.unwrap()[0].detail.contains("Interrupted"));
+        assert!(db.jobs(30, false).await.unwrap()[0].detail.contains("Interrupted"));
     }
 
     /// A 1.x database gains the History column with the right contents.

@@ -27,6 +27,7 @@
     <button class="tab" :class="{ active: tab === 'queue' }" @click="tab = 'queue'">Queue</button>
     <button class="tab" id="tab-digest" :class="{ active: tab === 'digest' }" @click="tab = 'digest'">Digest</button>
     <button class="tab" id="tab-history" :class="{ active: tab === 'history' }" @click="tab = 'history'">History</button>
+    <button class="tab" id="tab-jobs" :class="{ active: tab === 'jobs' }" @click="tab = 'jobs'">Jobs</button>
   </div>
 
   <div x-show="tab === 'queue'">
@@ -56,23 +57,69 @@
          hx-swap="morph:innerHTML"></div>
   </div>
 
-  <div x-show="tab === 'history'" x-cloak>
+  <div x-show="tab === 'history'" x-data="{ view: savedView() }" x-effect="saveView(view)" x-cloak>
     <div class="queue-head">
       <h2 class="queue-title">History</h2>
-      <input class="history-search" id="history-search" type="search" name="q"
-             placeholder="search account, text, or post id"
-             hx-get="/api/history" hx-target="#history-body" hx-swap="morph:innerHTML"
-             hx-trigger="input changed delay:300ms, search">
+      <div class="download-controls">
+        <div class="view-toggle" role="group" aria-label="History view">
+          <button type="button" class="btn btn-ghost" :class="{ active: view === 'list' }"
+                  :aria-pressed="view === 'list'" @click="view = 'list'">List</button>
+          <button type="button" class="btn btn-ghost" :class="{ active: view === 'carousel' }"
+                  :aria-pressed="view === 'carousel'" @click="view = 'carousel'; $nextTick(() => document.getElementById('carousel').scrollIntoView({ block: 'nearest' }))">Carousel</button>
+        </div>
+        <input class="history-search" id="history-search" type="search" name="q"
+               placeholder="search account, text, or post id"
+               hx-get="/api/history" hx-target="#history-body" hx-swap="morph:innerHTML"
+               hx-trigger="input changed delay:300ms, search">
+      </div>
+    </div>
+    <div class="carousel" id="carousel" x-show="view === 'carousel'"
+         role="region" aria-roledescription="carousel" aria-label="Downloaded files">
+      <p class="queue-empty" id="carousel-empty" hidden></p>
+      <div class="carousel-stage" id="carousel-stage">
+        <div class="carousel-slides" id="carousel-slides"></div>
+        <button type="button" class="arrow arrow-back" id="carousel-back" aria-label="Previous file">&#8249;</button>
+        <button type="button" class="arrow arrow-on" id="carousel-on" aria-label="Next file">&#8250;</button>
+      </div>
+      <div class="carousel-caption" id="carousel-caption">
+        <div aria-live="polite">
+          <p id="carousel-title"></p>
+          <p class="carousel-text" id="carousel-text"></p>
+        </div>
+        <button type="button" class="btn btn-ghost" id="carousel-open">Open</button>
+      </div>
     </div>
     <!-- Loaded when the tab is first opened, then again on job completions (sse-history),
          not on every queue tick. Keeps the search and the pages already open. -->
-    <div id="history-body" hx-get="/api/history" hx-include="#history-search"
+    <div id="history-body" x-show="view === 'list'" data-gallery hx-get="/api/history" hx-include="#history-search"
          hx-vals="js:{ shown: document.querySelectorAll('.history-card').length }"
          hx-trigger="click from:#tab-history once, sse-history from:body delay:300ms"
          hx-swap="morph:innerHTML" hx-disinherit="*"></div>
   </div>
+
+  <div x-show="tab === 'jobs'" x-cloak>
+    <div class="queue-head">
+      <h2 class="queue-title">Jobs</h2>
+      <button type="button" class="btn btn-ghost" id="jobs-back" onclick="closeJob()" hidden>&#8592; All jobs</button>
+    </div>
+    <div id="jobs-body"></div>
+  </div>
 </section>
+
+<dialog class="viewer" id="viewer" aria-label="Downloaded file">
+  <div class="viewer-bar">
+    <span id="viewer-title"></span>
+    <a class="btn btn-ghost" id="viewer-post" target="_blank" rel="noopener">Open post</a>
+    <a class="btn btn-ghost" id="viewer-save" download>Save</a>
+    <button type="button" class="btn btn-ghost" id="viewer-close" aria-label="Close">&#10005;</button>
+  </div>
+  <div class="viewer-stage" id="viewer-stage"></div>
+  <button type="button" class="arrow arrow-back" id="viewer-back" aria-label="Previous file">&#8249;</button>
+  <button type="button" class="arrow arrow-on" id="viewer-on" aria-label="Next file">&#8250;</button>
+  <p class="viewer-text" id="viewer-text"></p>
+</dialog>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <script src="/static/js/app.js?v={{ crate::web::assets::stamp() }}"></script>
+<script type="module" src="/static/js/gallery.js?v={{ crate::web::assets::stamp() }}"></script>
 {% endblock %}

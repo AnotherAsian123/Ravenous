@@ -28,6 +28,7 @@ static ASSETS: &[(&str, &str, &[u8])] = embed! {
     "icons/ravenous.svg": "image/svg+xml",
     "js/alpine.min.js": "text/javascript; charset=utf-8",
     "js/app.js": "text/javascript; charset=utf-8",
+    "js/gallery.js": "text/javascript; charset=utf-8",
     "js/htmx.min.js": "text/javascript; charset=utf-8",
     "js/idiomorph-ext.min.js": "text/javascript; charset=utf-8",
     "js/sw.js": "text/javascript; charset=utf-8",

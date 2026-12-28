@@ -1,0 +1,84 @@
+<div class="report-head">
+  <h3 class="report-title">{{ job.label }}</h3>
+  <span class="job-state job-{{ job.status }}">{{ job.status }}</span>
+  <span class="history-when">
+    {%- if job.finished.is_some() %}finished {{ job.time() }}, took {{ job.took() }}{% else %}started {{ job.time() }}{% endif -%}
+  </span>
+</div>
+{% if job.total == 0 || job.status == "failed" %}
+<p class="report-note">{{ job.detail }}{% if job.status == "failed" %} — see the log file for full details{% endif %}</p>
+{% endif %}
+{% if job.total == 0 %}
+{% if job.kind == "download" %}
+<p class="queue-empty">This job ran on a version of Ravenous without reports, so its files are not listed.</p>
+{% endif %}
+{% else %}
+<div class="report-bar" role="progressbar" aria-label="Files finished"
+     aria-valuemin="0" aria-valuemax="{{ job.total }}" aria-valuenow="{{ job.done + job.failed }}">
+  <span class="bar-done" style="width: {{ job.percent(job.done) }}%"></span>
+  <span class="bar-failed" style="width: {{ job.percent(job.failed) }}%"></span>
+</div>
+<dl class="report-stats">
+  <div><dt>Total</dt><dd>{{ job.total }}</dd></div>
+  <div><dt>Downloaded</dt><dd>{{ job.done }}</dd></div>
+  <div><dt>Failed</dt><dd{% if job.failed > 0 %} class="job-failed"{% endif %}>{{ job.failed }}</dd></div>
+  <div><dt>Not finished</dt><dd>{{ job.total - job.done - job.failed }}</dd></div>
+</dl>
+<div class="tab-row">
+  <button type="button" class="tab {% if part == "downloads" %}active{% endif %}" onclick="openJob({{ job.id }}, 'downloads')">Downloads ({{ job.done }})</button>
+  <button type="button" class="tab {% if part == "posts" %}active{% endif %}" onclick="openJob({{ job.id }}, 'posts')">Posts ({{ posts.len() }})</button>
+  <button type="button" class="tab {% if part == "log" %}active{% endif %}" onclick="openJob({{ job.id }}, 'log')">Activity log</button>
+  <button type="button" class="tab {% if part == "failures" %}active{% endif %}" onclick="openJob({{ job.id }}, 'failures')">Failures ({{ job.failed }})</button>
+</div>
+
+{% if part == "downloads" %}
+{% if job.done == 0 %}
+<p class="queue-empty">{% if job.finished.is_some() %}This job saved no files.{% else %}Files appear here as they finish.{% endif %}</p>
+{% endif %}
+<div class="digest-grid" data-gallery>
+  {% for item in self.with_status("done") %}
+  <button type="button" class="tile" id="file-{{ item.name() }}" aria-label="View {{ item.kind }} {{ item.name() }}"
+          data-file="{{ item.tweet_id }}/{{ item.idx }}" data-kind="{{ item.kind }}"
+          data-handle="{{ item.author_handle }}" data-text="{{ item.text }}"
+          data-link="https://x.com/{{ item.author_handle }}/status/{{ item.tweet_id }}">
+    <img class="tile-img" src="/files/{{ item.tweet_id }}/{{ item.idx }}/small" alt="{{ item.name() }}" loading="lazy">
+    {% if item.kind != "photo" %}<span class="media-play tile-play">&#9654;</span>{% endif %}
+  </button>
+  {% endfor %}
+</div>
+{% elif part == "posts" %}
+<ul class="report-list">
+  {% for post in posts.iter().take(*limit) %}
+  <li id="job-post-{{ post.tweet_id }}">
+    <span class="post-name">@{{ post.handle }}</span>
+    <a class="media-link" href="https://x.com/{{ post.handle }}/status/{{ post.tweet_id }}" target="_blank" rel="noopener">{{ post.tweet_id }}</a>
+    <span class="report-count">{{ post.done }} of {{ post.total }}</span>
+    <span class="media-status status-{{ post.status }}">{{ post.status }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% elif part == "log" %}
+<ol class="report-list report-log">
+  {% if let Some(finished) = job.finished %}<li id="log-end"><time>{{ finished.format("%H:%M:%S") }}</time> Finished: {{ job.detail }}</li>{% endif %}
+  {% for item in self.log() %}
+  <li id="log-{{ item.name() }}"><time>{{ item.at() }}</time>
+    {% if item.status == "done" %}Saved {{ item.dest_path }}{% else %}<span class="job-failed">{{ item.error_summary }}</span>{% endif %}
+  </li>
+  {% endfor %}
+  {% if let Some(started) = job.started %}<li id="log-start"><time>{{ started.format("%H:%M:%S") }}</time> Started: {{ job.label }}</li>{% endif %}
+</ol>
+{% else %}
+{% if job.failed == 0 %}
+<p class="queue-empty">Nothing failed.</p>
+{% endif %}
+{% for item in self.with_status("failed") %}
+<article class="report-failure" id="failure-{{ item.name() }}">
+  <p>{{ item.error_summary }}</p>
+  <pre>{{ item.error_detail }}</pre>
+</article>
+{% endfor %}
+{% endif %}
+{% if self.cut() %}
+<button type="button" class="btn btn-ghost history-more" onclick="openJob({{ job.id }}, '{{ part }}', true)">{{ limit }} shown. Show all</button>
+{% endif %}
+{% endif %}

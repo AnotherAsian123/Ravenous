@@ -6,7 +6,8 @@
 {% endif %}
 {% endif %}
 {% for post in posts %}
-<article class="post-card history-card" id="history-{{ post.tweet_id }}">
+<article class="post-card history-card" id="history-{{ post.tweet_id }}"
+         data-handle="{{ post.author_handle }}" data-text="{{ post.text }}" data-link="{{ post.url }}">
   <div class="post-head">
     <div class="post-author">
       <span class="post-name">{{ post.name() }}</span>
@@ -24,13 +25,16 @@
   <div class="media-row">
     {% for m in post.media %}
     <div class="media-chip media-done">
-      {% if m.kind == "photo" %}
-      <img class="media-thumb" src="{{ m.thumbnail_url }}" alt="media {{ m.idx }}" loading="lazy">
-      {% else %}
-      <div class="media-thumb media-thumb-video" {% if !m.thumbnail_url.is_empty() %}style="background-image:url('{{ m.thumbnail_url }}')"{% endif %}>
-        <span class="media-play">&#9654;</span>
-      </div>
-      {% endif %}
+      <button type="button" class="media-open" aria-label="View {{ m.kind }} {{ m.idx }}"
+              data-file="{{ post.tweet_id }}/{{ m.idx }}" data-kind="{{ m.kind }}">
+        {% if m.kind == "photo" %}
+        <img class="media-thumb" src="{{ m.thumbnail_url }}" alt="media {{ m.idx }}" loading="lazy">
+        {% else %}
+        <span class="media-thumb media-thumb-video" {% if !m.thumbnail_url.is_empty() %}style="background-image:url('{{ m.thumbnail_url }}')"{% endif %}>
+          <span class="media-play">&#9654;</span>
+        </span>
+        {% endif %}
+      </button>
       <div class="media-meta">
         <span class="media-kind">{{ m.kind }} · {{ m.ext }}</span>
         <span class="media-path" title="{{ m.dest_path }}">{{ m.dest_path }}</span>

@@ -85,14 +85,23 @@ impl Settings {
         self.config_dir.join("cache").join("thumbs")
     }
 
+    /// Small copies of downloaded files; the ones above are the digest's.
+    pub fn previews_dir(&self) -> PathBuf {
+        self.config_dir.join("cache").join("previews")
+    }
+
     pub fn db_path(&self) -> PathBuf {
         self.config_dir.join("ravenous.db")
     }
 
     pub fn ensure_dirs(&self) -> std::io::Result<()> {
-        for dir in
-            [self.logs_dir(), self.cookies_dir(), self.thumbs_dir(), self.downloads_dir.clone()]
-        {
+        for dir in [
+            self.logs_dir(),
+            self.cookies_dir(),
+            self.thumbs_dir(),
+            self.previews_dir(),
+            self.downloads_dir.clone(),
+        ] {
             std::fs::create_dir_all(dir)?;
         }
         Ok(())

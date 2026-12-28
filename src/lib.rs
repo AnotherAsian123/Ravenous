@@ -10,6 +10,7 @@ pub mod logging;
 pub mod paths;
 pub mod resolver;
 pub mod sorter;
+pub mod thumbs;
 pub mod tools;
 pub mod video;
 pub mod watch;
@@ -31,6 +32,7 @@ pub struct App {
     pub downloader: Arc<downloader::Downloader>,
     pub watcher: Arc<watch::Watcher>,
     pub sorter: sorter::Sorter,
+    pub thumbs: Arc<thumbs::Thumbs>,
     pub folders: web::FolderCache,
 }
 
@@ -65,6 +67,7 @@ impl App {
                 cookies.clone(),
             )),
             sorter: sorter::Sorter::new(settings.clone(), db.clone(), resolver.clone()),
+            thumbs: Arc::new(thumbs::Thumbs::new(settings.clone())),
             folders: web::FolderCache::default(),
             settings,
             db,

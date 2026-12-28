@@ -1,6 +1,8 @@
 //! The web page: htmx partials, live events and the static files behind them.
 
 pub mod assets;
+mod files;
+mod jobs;
 mod library;
 mod queue;
 mod settings;
@@ -43,6 +45,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/download", post(queue::download_all))
         .route("/api/folders", get(queue::folders))
         .route("/api/history", get(library::history))
+        .route("/api/history/files", get(library::history_files))
         .route("/api/history/{id}/requeue", post(library::requeue))
         .route("/api/digest", get(library::digest))
         .route("/api/digest/queue", post(library::queue_digest))
@@ -51,8 +54,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/watch/fetch", post(settings::fetch_now))
         .route("/api/sort/plan", post(settings::sort_plan))
         .route("/api/sort/apply", post(settings::sort_apply))
-        .route("/api/notifications", get(settings::jobs))
-        .route("/api/notifications/badge", get(settings::jobs_badge))
+        .route("/api/jobs", get(jobs::list))
+        .route("/api/jobs/{id}", get(jobs::report))
+        .route("/api/notifications", get(jobs::bell))
+        .route("/api/notifications/badge", get(jobs::badge))
         .route("/api/cookies", get(settings::cookies))
         .route(
             "/api/cookies/twitter",
@@ -60,6 +65,9 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .layer(middleware::from_fn(run_to_the_end))
         .layer(CompressionLayer::new())
+        // Pictures and videos: compressed already, and players ask for parts
+        .route("/files/{id}/{idx}", get(files::original))
+        .route("/files/{id}/{idx}/small", get(files::small))
         .with_state(app)
 }
 

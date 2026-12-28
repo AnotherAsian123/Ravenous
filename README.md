@@ -9,8 +9,8 @@ quality**, queues them for review, and batch-downloads into per-account folders.
 - **Drop zone** — drag a post link in, paste several at once, or share straight
   from the Twitter app on mobile (PWA share target).
 - **Original quality** — images fetched at `name=orig` with the true format
-  preserved (jpg/png/webp, never transcoded); videos via yt-dlp at best
-  available quality with embedded metadata and thumbnail. Twitter "GIFs" are
+  preserved (jpg/png/webp, never transcoded); videos as X's own best MP4, never
+  re-encoded, with embedded metadata, thumbnail and captions. Twitter "GIFs" are
   saved as the MP4s they really are.
 - **Queue, don't grab** — resolved posts land in a reviewable queue with
   thumbnails and copyable direct links; download per-batch when ready.
@@ -85,7 +85,14 @@ with a "cookies.txt" extension (Netscape format), and upload the file under
 **Settings → Cookies → Twitter / X**. Cookies persist in `/config/cookies/`
 across restarts. Watch mode also requires them (timeline enumeration).
 
-Videos then run:
+## Videos
+
+Videos and GIFs are fetched straight from X as the highest-quality MP4 it
+offers. English captions, the thumbnail and the post's details are embedded
+without re-encoding.
+
+yt-dlp takes over whenever that is not possible: for posts that need your
+cookies, videos with no MP4, and any direct download that fails. It runs:
 
 ```
 yt-dlp --embed-metadata --embed-thumbnail --abort-on-error \

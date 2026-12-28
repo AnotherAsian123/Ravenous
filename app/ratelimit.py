@@ -10,6 +10,8 @@ import random
 import time
 from contextlib import asynccontextmanager
 
+import httpx
+
 
 class RetryableUpstream(Exception):
     """Raise from a call to signal 429/5xx; retry_after in seconds if known."""
@@ -17,6 +19,17 @@ class RetryableUpstream(Exception):
     def __init__(self, message: str, retry_after: float | None = None):
         super().__init__(message)
         self.retry_after = retry_after
+
+
+def raise_for_upstream(resp: httpx.Response) -> None:
+    """429/5xx become RetryableUpstream; any other error status raises as usual."""
+    if resp.status_code == 429 or resp.status_code >= 500:
+        retry_after = resp.headers.get("retry-after")
+        raise RetryableUpstream(
+            f"HTTP {resp.status_code} from {resp.request.url.host}",
+            retry_after=float(retry_after) if retry_after else None,
+        )
+    resp.raise_for_status()
 
 
 class RateLimiter:

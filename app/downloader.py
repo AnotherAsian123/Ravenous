@@ -1,4 +1,5 @@
-"""Image download path: originals via httpx, sidecar JSON, dual-logged failures."""
+"""Download path: originals via httpx (videos fall back to yt-dlp), sidecar JSON,
+dual-logged failures."""
 
 import asyncio
 import json
@@ -9,12 +10,12 @@ from pathlib import Path
 
 import httpx
 
-from . import cookies, videos
+from . import cookies, direct_video, videos
 from .config import settings
 from .db import Database
 from .events import Broadcaster
 from .logging_setup import summarise_error, write_failure_detail
-from .ratelimit import RateLimiter, RetryableUpstream
+from .ratelimit import RateLimiter, raise_for_upstream
 
 LOG = logging.getLogger("ravenous.downloader")
 
@@ -40,6 +41,13 @@ def resolve_dest(dest: str | None, account: str) -> Path:
             raise ValueError("destination escapes the downloads folder")
         return target
     return base / _UNSAFE.sub("_", account)
+
+
+def _load_raw(raw_json: str) -> dict:
+    try:
+        return json.loads(raw_json or "{}")
+    except ValueError:
+        return {}
 
 
 class Downloader:
@@ -158,7 +166,8 @@ class Downloader:
             self._events.publish("queue")
 
     async def _download_video(self, item: dict, folder: Path) -> Path:
-        """Videos and gifs go through the fixed yt-dlp command framework."""
+        """Videos and gifs: X's own MP4 if we know it, else the fixed yt-dlp
+        command framework."""
         stem_name = render_filename(
             settings.filename_pattern,
             tweet_id=item["tweet_id"],
@@ -168,6 +177,19 @@ class Downloader:
             timestamp=item["created_timestamp"],
         )
         stem = stem_name.removesuffix(".__EXT__").replace("__EXT__", "")
+        source = direct_video.find_source(
+            item["url"], _load_raw(await self._db.post_raw(item["tweet_id"]))
+        )
+        if source:
+            path = folder / f"{stem}.mp4"
+            try:
+                await self._limiter.run(
+                    direct_video.download, self._client, source, item, path
+                )
+                return path
+            except Exception:
+                LOG.warning("Direct download of %s failed, trying yt-dlp instead",
+                            source.url, exc_info=True)
         async with self._limiter.slot():  # yt-dlp paces itself (-t sleep)
             return await videos.download_video(
                 item["post_url"],
@@ -181,13 +203,7 @@ class Downloader:
         tmp = path.with_name(path.name + ".part")
         try:
             async with self._client.stream("GET", url) as resp:
-                if resp.status_code == 429 or resp.status_code >= 500:
-                    retry_after = resp.headers.get("retry-after")
-                    raise RetryableUpstream(
-                        f"HTTP {resp.status_code} from {resp.request.url.host}",
-                        retry_after=float(retry_after) if retry_after else None,
-                    )
-                resp.raise_for_status()
+                raise_for_upstream(resp)
                 with open(tmp, "wb") as f:
                     async for chunk in resp.aiter_bytes(1 << 16):
                         f.write(chunk)
@@ -197,10 +213,7 @@ class Downloader:
 
     def _write_sidecar(self, media_path: Path, item: dict, raw_json: str) -> None:
         """Full metadata next to the file; the DB keeps the same, searchable."""
-        try:
-            raw = json.loads(raw_json or "{}")
-        except ValueError:
-            raw = {}
+        raw = _load_raw(raw_json)
         sidecar = {
             "tweet_id": item["tweet_id"],
             "tweet_url": item.get("post_url", ""),

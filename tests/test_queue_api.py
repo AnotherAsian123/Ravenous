@@ -1,9 +1,17 @@
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app.config import settings
 from app.main import app
-from app.resolver import MediaItem, PostNotFound, ResolvedPost
+from app.resolver import (
+    TWEET_LINK_PATTERN,
+    MediaItem,
+    PostNotFound,
+    ResolvedPost,
+    ResolverUnavailable,
+)
 
 
 def make_post(tweet_id: str, handle: str = "tester", n_media: int = 1) -> ResolvedPost:
@@ -106,6 +114,50 @@ def test_resolver_failure_produces_error_toast(client):
     trigger = resp.headers["HX-Trigger"]
     assert "failed" in trigger
     assert "log file" in trigger
+
+
+def test_one_bad_link_does_not_cost_the_rest_of_the_batch(client):
+    client.fake.posts["1"] = make_post("1", handle="alice")
+    client.fake.posts["4"] = make_post("4", handle="bob")
+    resolve = client.fake.resolve
+
+    async def flaky(tweet_id):
+        if tweet_id == "2":
+            raise ValueError("payload nobody expected")
+        if tweet_id == "3":
+            raise ResolverUnavailable("could not reach the resolver")
+        return await resolve(tweet_id)
+
+    client.fake.resolve = flaky
+    text = "\n".join(f"https://x.com/a/status/{i}" for i in range(1, 6))
+    resp = client.post("/api/ingest", data={"text": text})
+
+    assert "@alice" in resp.text and "@bob" in resp.text
+    events = json.loads(resp.headers["HX-Trigger"])
+    assert "Added 2 posts" in events["toast"]["message"]
+    assert "3 posts failed" in events["toast"]["message"]
+    assert "5 (post does not exist)" in events["toast"]["message"]
+    assert events["toast"]["sticky"]
+    # only the link worth trying again goes back to the page
+    assert events["retry"] == ["3"]
+
+
+def test_clean_ingest_asks_for_no_retry(client):
+    client.fake.posts["1"] = make_post("1")
+    resp = client.post("/api/ingest", data={"text": "https://x.com/a/status/1"})
+    events = json.loads(resp.headers["HX-Trigger"])
+    assert "retry" not in events and "sticky" not in events["toast"]
+
+
+def test_lookups_do_not_wait_behind_downloads(client):
+    app.state.limiter = None  # the downloads' slots: a lookup must not need them
+    client.fake.posts["1"] = make_post("1")
+    resp = client.post("/api/ingest", data={"text": "https://x.com/a/status/1"})
+    assert "Added 1 post" in resp.headers["HX-Trigger"]
+
+
+def test_page_counts_links_with_the_server_pattern(client):
+    assert f'data-link-pattern="{TWEET_LINK_PATTERN}"' in client.get("/").text
 
 
 def test_remove_from_queue(client):

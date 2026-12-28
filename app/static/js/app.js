@@ -190,6 +190,39 @@ function removeCard(btn, tweetId) {
 }
 
 // --- drop zone --------------------------------------------------------------
+// Links gather in the box, by paste or drop, and nothing is looked up until
+// "Add to queue". The lookup then runs in the background: the box is free
+// again at once, so the next links can be pasted while it works.
+const ingestForm = document.getElementById("ingest-form");
+const ingestText = document.getElementById("ingest-text");
+const LINK_RE = new RegExp(ingestForm.dataset.linkPattern, "gi");
+const DRAFT_KEY = "ravenous-links";
+
+// Post id -> link, each post once, in the order they were added.
+function collectedLinks() {
+  return new Map([...ingestText.value.matchAll(LINK_RE)].map((m) => [m[1], m[0]]));
+}
+
+function linksChanged() {
+  const n = collectedLinks().size;
+  document.getElementById("ingest-submit").textContent =
+    n ? `Add ${n} link${n !== 1 ? "s" : ""} to queue` : "Add to queue";
+  ingestText.rows = Math.min(10, Math.max(2, ingestText.value.split("\n").length));
+  try {
+    // a reload or a share from the phone must not lose what was gathered
+    localStorage.setItem(DRAFT_KEY, ingestText.value);
+  } catch {
+    /* storage blocked: the box still works, it just is not remembered */
+  }
+}
+
+function appendLinks(text) {
+  const before = ingestText.value.trimEnd();
+  ingestText.value = (before ? before + "\n" : "") + text.trim();
+  ingestText.scrollTop = ingestText.scrollHeight;
+  linksChanged();
+}
+
 function handleDrop(event) {
   event.preventDefault();
   const zone = document.getElementById("dropzone");
@@ -197,17 +230,81 @@ function handleDrop(event) {
   const dt = event.dataTransfer;
   const text = dt.getData("text/uri-list") || dt.getData("text/plain") || "";
   if (!text.trim()) return;
-  const area = document.getElementById("ingest-text");
-  area.value = text;
-  htmx.trigger(document.getElementById("ingest-form"), "submit");
+  if (text.search(LINK_RE) === -1) {
+    showToast({ message: "No post links found in that drop.", level: "info" });
+    return;
+  }
+  appendLinks(text);
 }
 
-// Paste: submit automatically when the paste contains a post link.
-function maybeAutoSubmit(area) {
-  if (/\/status(es)?\/\d+/.test(area.value)) {
-    htmx.trigger(document.getElementById("ingest-form"), "submit");
-  }
+// Start each pasted link on its own line; the browser does the paste itself.
+ingestText.addEventListener("paste", (e) => {
+  if (e.clipboardData.getData("text/plain").search(LINK_RE) === -1) return;
+  const before = ingestText.value.slice(0, ingestText.selectionStart);
+  // execCommand, unlike setting .value, keeps Ctrl+Z working
+  if (before && !before.endsWith("\n")) document.execCommand("insertText", false, "\n");
+});
+
+ingestText.addEventListener("input", linksChanged);
+ingestText.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) ingestForm.requestSubmit();
+});
+
+let lookingUp = 0;
+function trackLookups(change) {
+  lookingUp += change;
+  const status = document.getElementById("ingest-status");
+  status.textContent = lookingUp
+    ? `Looking up ${lookingUp} link${lookingUp !== 1 ? "s" : ""}…`
+    : "";
 }
+
+ingestForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const links = collectedLinks();
+  if (!links.size) {
+    showToast({ message: "No post links found in that text.", level: "info" });
+    return;
+  }
+  const threadMode = ingestForm.elements.thread_mode;
+  const wasThread = threadMode.checked;
+  const body = new URLSearchParams({ text: [...links.values()].join("\n") });
+  if (wasThread) body.set("thread_mode", "true");
+  ingestForm.reset();
+  linksChanged();
+  trackLookups(links.size);
+
+  // Plain fetch rather than hx-post: htmx runs one request per form at a
+  // time and drops all but the newest of those waiting.
+  let retry;
+  try {
+    const resp = await fetch("/api/ingest", { method: "POST", body });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const outcome = JSON.parse(resp.headers.get("HX-Trigger"));
+    retry = outcome.retry || [];
+    showToast(outcome.toast);
+  } catch {
+    retry = [...links.keys()];
+    showToast({
+      message: "Lost touch with Ravenous while adding links. They are back in the box to try again.",
+      level: "error",
+      sticky: true,
+    });
+  }
+  trackLookups(-links.size);
+  if (retry.length) {
+    if (!ingestText.value.trim()) threadMode.checked = wasThread;
+    appendLinks(retry.map((id) => links.get(id)).join("\n"));
+  }
+  requestQueueRefresh();
+});
+
+try {
+  ingestText.value = localStorage.getItem(DRAFT_KEY) || ingestText.value;
+} catch {
+  /* storage blocked */
+}
+linksChanged();
 
 // Per-post "copy links" button.
 function copyLinks(btn) {
@@ -236,8 +333,8 @@ document.addEventListener("click", (e) => {
 });
 
 // --- toasts and bubbles -------------------------------------------------------
-// Toasts: transient summaries (auto-fade). Bubbles: job outcomes that stay
-// until clicked, then fade out.
+// Toasts: transient summaries (auto-fade unless sticky). Bubbles: job outcomes
+// that stay until clicked, then fade out.
 function makeNotice(detail, className) {
   const container = document.getElementById("toasts");
   const el = document.createElement("div");
@@ -253,6 +350,10 @@ function makeNotice(detail, className) {
 function showToast(detail) {
   const el = makeNotice(detail, `toast toast-${detail.level || "info"}`);
   el.textContent = detail.message;
+  if (detail.sticky) {
+    el.textContent += " (click to dismiss)";
+    return;
+  }
   setTimeout(() => {
     if (el.isConnected) {
       el.classList.add("toast-out");

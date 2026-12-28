@@ -13,7 +13,7 @@ from .downloader import Downloader
 from .events import Broadcaster
 from .logging_setup import LOG, setup_logging
 from .ratelimit import RateLimiter
-from .resolver import CompositeResolver, FxEmbedResolver
+from .resolver import TWEET_LINK_PATTERN, CompositeResolver, FxEmbedResolver
 from .routes import router
 from .sorter import Sorter
 from .templating import templates
@@ -34,6 +34,9 @@ async def lifespan(app: FastAPI):
         FxEmbedResolver(), lambda: cookies.available_cookie("twitter")
     )
     app.state.limiter = RateLimiter(max_concurrent=settings.max_concurrent)
+    # Lookups get their own slots: sharing the downloads' would leave a new link
+    # waiting behind every file of a running batch.
+    app.state.lookups = RateLimiter(max_concurrent=settings.max_concurrent)
     app.state.broadcaster = Broadcaster()
     app.state.downloader = Downloader(
         app.state.db, app.state.limiter, app.state.broadcaster
@@ -82,4 +85,6 @@ async def healthz() -> dict:
 
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
-    return templates.TemplateResponse(request, "index.html")
+    return templates.TemplateResponse(
+        request, "index.html", {"link_pattern": TWEET_LINK_PATTERN}
+    )

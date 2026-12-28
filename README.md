@@ -6,8 +6,9 @@ quality**, queues them for review, and batch-downloads into per-account folders.
 
 ## Features
 
-- **Drop zone** — drag a post link in, paste several at once, or share straight
-  from the Twitter app on mobile (PWA share target).
+- **Drop zone** — paste or drag in as many post links as you like, then add them
+  to the queue together. They are looked up in the background, so you can carry
+  on pasting. Or share straight from the Twitter app on mobile (PWA share target).
 - **Original quality** — images fetched at `name=orig` with the true format
   preserved (jpg/png/webp, never transcoded); videos via yt-dlp at best
   available quality with embedded metadata and thumbnail. Twitter "GIFs" are

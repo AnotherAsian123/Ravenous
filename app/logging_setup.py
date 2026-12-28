@@ -62,12 +62,17 @@ def setup_logging(logs_dir: Path) -> None:
         logging.getLogger(noisy).setLevel(logging.INFO)
 
 
-def summarise_error(action: str, exc: BaseException | str) -> str:
-    """The frontend variation: short, friendly, no stack traces."""
+def error_reason(exc: BaseException | str) -> str:
+    """One short line saying what went wrong."""
     reason = str(exc).strip().splitlines()[0] if str(exc).strip() else exc.__class__.__name__
     if len(reason) > 120:
         reason = reason[:117] + "..."
-    return f"{action} failed: {reason} — see the log file for full details."
+    return reason
+
+
+def summarise_error(action: str, exc: BaseException | str) -> str:
+    """The frontend variation: short, friendly, no stack traces."""
+    return f"{action} failed: {error_reason(exc)} — see the log file for full details."
 
 
 def write_failure_detail(

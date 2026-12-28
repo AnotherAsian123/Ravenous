@@ -10,6 +10,10 @@ _TWEET_RE = re.compile(
     re.IGNORECASE,
 )
 
+# The page counts links with the same pattern before anything is submitted, so
+# keep it to syntax that Python and JavaScript share.
+TWEET_LINK_PATTERN = _TWEET_RE.pattern
+
 
 def extract_tweet_ids(text: str) -> list[str]:
     """All tweet IDs in a paste, in order, deduplicated."""

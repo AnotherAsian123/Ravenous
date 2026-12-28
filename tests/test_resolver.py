@@ -140,6 +140,15 @@ async def test_private_post_raises_unavailable_with_cookie_hint():
         await resolver.resolve("555")
 
 
+@pytest.mark.parametrize("status", [429, 503])
+async def test_busy_service_is_not_mistaken_for_a_deleted_post(status):
+    client = httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda request: httpx.Response(status, text="<html>busy</html>")
+    ))
+    with pytest.raises(ResolverUnavailable):
+        await FxEmbedResolver(base_url="https://x.test", client=client).resolve("1")
+
+
 async def test_network_error_raises_resolver_unavailable():
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("boom")

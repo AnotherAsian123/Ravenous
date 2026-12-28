@@ -96,6 +96,8 @@ class FxEmbedResolver:
                 "Resolver returned non-JSON for %s (HTTP %s): %.500r",
                 tweet_id, resp.status_code, resp.text,
             )
+            if resp.status_code == 429 or resp.status_code >= 500:
+                raise ResolverUnavailable(f"resolver returned error {resp.status_code}")
             raise PostNotFound("post not found — it may be deleted or unavailable")
 
         code = data.get("code", resp.status_code)

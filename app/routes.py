@@ -6,8 +6,8 @@ import re
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
 
-from .logging_setup import summarise_error
-from .resolver import PostUnavailable, ResolverError, extract_tweet_ids
+from .logging_setup import error_reason, summarise_error
+from .resolver import ResolverError, ResolverUnavailable, extract_tweet_ids
 from .templating import templates
 
 LOG = logging.getLogger("ravenous.routes")
@@ -15,12 +15,18 @@ LOG = logging.getLogger("ravenous.routes")
 router = APIRouter()
 
 
-def _queue_response(request: Request, posts: list[dict], toast: dict | None = None):
+def _queue_response(request: Request, posts: list[dict], toast: dict | None = None,
+                    retry: list[str] | None = None):
     resp = templates.TemplateResponse(
         request, "partials/queue.html", {"posts": posts}
     )
+    events: dict = {}
     if toast:
-        resp.headers["HX-Trigger"] = json.dumps({"toast": toast})
+        events["toast"] = toast
+    if retry:
+        events["retry"] = retry
+    if events:
+        resp.headers["HX-Trigger"] = json.dumps(events)
     return resp
 
 
@@ -30,8 +36,25 @@ async def get_queue(request: Request):
     return _queue_response(request, posts)
 
 
+def _failure_summary(failures: list[tuple[str, Exception]]) -> str:
+    """One sentence for however many links of a batch failed."""
+    if len(failures) == 1:
+        tweet_id, exc = failures[0]
+        return summarise_error(f"Adding post {tweet_id}", exc)
+    listed = ", ".join(f"{tweet_id} ({error_reason(exc)})" for tweet_id, exc in failures[:5])
+    more = f" and {len(failures) - 5} more" if len(failures) > 5 else ""
+    return f"{len(failures)} posts failed: {listed}{more} — see the log file for full details."
+
+
 @router.post("/api/ingest", response_class=HTMLResponse)
 async def ingest(request: Request, text: str = Form(""), thread_mode: bool = Form(False)):
+    """Look up every link in ``text`` and queue the posts that have media.
+
+    Cards appear one by one as they resolve, and one bad link never costs the
+    rest of the batch. Links that failed only because the lookup service was
+    unreachable are named in the ``retry`` event, so the page can hand them
+    back instead of losing them.
+    """
     state = request.app.state
     tweet_ids = extract_tweet_ids(text)
     if not tweet_ids:
@@ -43,18 +66,18 @@ async def ingest(request: Request, text: str = Form(""), thread_mode: bool = For
 
     added = duplicates = no_media = downloaded = 0
     downloaded_when = ""
-    errors: list[str] = []
+    failures: list[tuple[str, Exception]] = []
     for tweet_id in tweet_ids:
         try:
             if thread_mode:
-                resolved = await state.limiter.run(
+                resolved = await state.lookups.run(
                     state.resolver.resolve_thread, tweet_id
                 )
             else:
-                resolved = [await state.limiter.run(state.resolver.resolve, tweet_id)]
-        except ResolverError as exc:
+                resolved = [await state.lookups.run(state.resolver.resolve, tweet_id)]
+        except Exception as exc:
             LOG.warning("Resolve failed for %s", tweet_id, exc_info=True)
-            errors.append(summarise_error(f"Adding post {tweet_id}", exc))
+            failures.append((tweet_id, exc))
             continue
         for post in resolved:
             if not post.media:
@@ -62,6 +85,7 @@ async def ingest(request: Request, text: str = Form(""), thread_mode: bool = For
                 continue
             if await state.db.add_post(post):
                 added += 1
+                state.broadcaster.publish("queue")
                 continue
             state_info = await state.db.post_state(post.tweet_id)
             if state_info and state_info["all_done"]:
@@ -69,8 +93,6 @@ async def ingest(request: Request, text: str = Form(""), thread_mode: bool = For
                 downloaded_when = state_info["finished_at"]
             else:
                 duplicates += 1
-
-    state.broadcaster.publish("queue")
 
     parts = []
     if added:
@@ -80,18 +102,28 @@ async def ingest(request: Request, text: str = Form(""), thread_mode: bool = For
     if downloaded:
         parts.append(
             f"{downloaded} already downloaded (on {downloaded_when}) — "
-            f"use History &rarr; Download again to redo."
+            f"use History → Download again to redo."
         )
     if no_media:
         parts.append(f"{no_media} had no media.")
     level = "success" if added else "info"
-    if errors:
-        parts.extend(errors)
-        level = "error" if not added else "info"
     toast = {"message": " ".join(parts), "level": level}
+    retry = [tid for tid, exc in failures if isinstance(exc, ResolverUnavailable)]
+    if failures:
+        parts.append(_failure_summary(failures))
+        if retry:
+            parts.append(
+                f"{len(retry)} link{'s are' if len(retry) != 1 else ' is'} "
+                f"back in the box to try again."
+            )
+        toast = {
+            "message": " ".join(parts),
+            "level": "info" if added else "error",
+            "sticky": True,  # a failure must not fade before it is read
+        }
 
     posts = await state.db.queue()
-    return _queue_response(request, posts, toast)
+    return _queue_response(request, posts, toast, retry)
 
 
 @router.delete("/api/queue/{tweet_id}", response_class=HTMLResponse)
@@ -194,7 +226,7 @@ async def share_target(request: Request, url: str = "", text: str = "", title: s
     added = 0
     for tweet_id in tweet_ids:
         try:
-            post = await state.limiter.run(state.resolver.resolve, tweet_id)
+            post = await state.lookups.run(state.resolver.resolve, tweet_id)
             if post.media and await state.db.add_post(post):
                 added += 1
         except ResolverError:
@@ -328,7 +360,7 @@ async def queue_digest_items(request: Request):
     added = failed = 0
     for tweet_id in tweet_ids:
         try:
-            post = await state.limiter.run(state.resolver.resolve, tweet_id)
+            post = await state.lookups.run(state.resolver.resolve, tweet_id)
             if post.media and await state.db.add_post(post):
                 added += 1
         except ResolverError:

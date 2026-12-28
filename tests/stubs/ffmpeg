@@ -1,0 +1,11 @@
+#!/bin/sh
+# Stand-in for ffmpeg: "muxes" by writing its arguments and every input, joined,
+# to the output (the last argument).
+for output; do :; done
+{
+    printf 'ffmpeg %s\n' "$*"
+    while [ $# -gt 1 ]; do
+        [ "$1" = -i ] && cat "$2"
+        shift
+    done
+} > "$output"

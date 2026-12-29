@@ -45,6 +45,12 @@
     <div id="cookie-cards" hx-get="/api/cookies" hx-trigger="load"></div>
     <h3 class="settings-section">Watched accounts</h3>
     <div id="watch-panel" hx-get="/api/watch" hx-trigger="load"></div>
+    <h3 class="settings-section">Button on X</h3>
+    <a class="btn btn-ghost" href="/companion/ravenous.user.js" target="_blank" rel="noopener">Install the script</a>
+    <p class="cookie-hint">Adds a button to posts on x.com that sends them to this queue. Your browser
+      needs the Tampermonkey or Violentmonkey extension first; Chrome and Edge also need &ldquo;Allow
+      User Scripts&rdquo; switched on in that extension&rsquo;s details. Install it again if this
+      server&rsquo;s address changes.</p>
     <h3 class="settings-section">Sorter</h3>
     <form class="watch-add" hx-post="/api/sort/plan" hx-target="#sort-results" hx-swap="innerHTML">
       <input name="folder" list="folder-options" placeholder="folder to scan (blank = /downloads)" autocomplete="off">

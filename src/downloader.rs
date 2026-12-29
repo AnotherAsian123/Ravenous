@@ -8,29 +8,25 @@ use std::{
 };
 
 use anyhow::anyhow;
-use futures_util::StreamExt;
 use reqwest::header::CONTENT_TYPE;
 use serde_json::{Value, json};
-use tokio::{
-    fs::{self, File},
-    io::{AsyncWriteExt, BufWriter},
-    task::JoinSet,
-};
+use tokio::{fs, sync::oneshot::Receiver, task::JoinSet};
 
 use crate::{
     config::Settings,
     cookies::Cookies,
     db::{Db, Item},
     events::Events,
+    exif,
     limiter::{Attempt, Limiter, check},
     logging::{FailureDetail, excerpt, summarise_error},
     paths,
+    running::Running,
     tools::TempFile,
     video,
 };
 
 const ATTEMPTS: u32 = 4;
-const BUFFER: usize = 1 << 18;
 /// Letters of a failure's details kept for the job report. The log file has
 /// all of it; a tool can print a great deal.
 const DETAIL_KEPT: usize = 4_000;
@@ -39,6 +35,7 @@ pub struct Downloader {
     settings: Arc<Settings>,
     db: Db,
     events: Arc<Events>,
+    running: Arc<Running>,
     client: reqwest::Client,
     cookies: Arc<Cookies>,
     photos: Limiter,
@@ -53,6 +50,7 @@ impl Downloader {
         settings: Arc<Settings>,
         db: Db,
         events: Arc<Events>,
+        running: Arc<Running>,
         client: reqwest::Client,
         cookies: Arc<Cookies>,
     ) -> Self {
@@ -64,6 +62,7 @@ impl Downloader {
             settings,
             db,
             events,
+            running,
             client,
             cookies,
         }
@@ -84,11 +83,12 @@ impl Downloader {
             .create_job("download", format!("Batch download ({count} item{plural})"))
             .await?;
         self.db.add_job_items(job, &items).await?;
+        let stopped = self.running.start(job);
         self.events.queue();
         self.events.job_started();
         let (this, dest) = (self.clone(), dest.to_owned());
         tokio::spawn(async move {
-            if let Err(e) = this.run_batch(job, items, dest).await {
+            if let Err(e) = this.run_batch(job, items, dest, stopped).await {
                 log::error!("Batch {job} could not be recorded: {e:?}");
             }
         });
@@ -100,6 +100,7 @@ impl Downloader {
         job: i64,
         items: Vec<Item>,
         dest: String,
+        stopped: Receiver<()>,
     ) -> anyhow::Result<()> {
         let dest: Arc<str> = dest.into();
         let mut tasks = JoinSet::new();
@@ -108,12 +109,30 @@ impl Downloader {
             let (this, dest) = (self.clone(), dest.clone());
             tasks.spawn(async move { this.download_item(job, item, &dest).await });
         }
-        let done = tasks.join_all().await.into_iter().filter(|ok| *ok).count();
-        let failed = total - done;
-        let (status, detail) = match (done, failed) {
-            (_, 0) => ("success", format!("{done} downloaded")),
-            (0, _) => ("failed", format!("0 downloaded, {failed} failed")),
-            _ => ("partial", format!("{done} downloaded, {failed} failed")),
+        let mut failed = 0;
+        let work = async {
+            while let Some(saved) = tasks.join_next().await {
+                failed += usize::from(!saved.unwrap_or(false));
+            }
+        };
+        let mut left = 0;
+        if !self.running.unless_stopped(job, stopped, work).await {
+            tasks.shutdown().await; // also removes half-written files and ends tools
+            left = self.db.release_items(job).await?;
+        }
+        let done = total - failed - left;
+        let mut detail = format!("{done} downloaded");
+        if failed > 0 {
+            detail.push_str(&format!(", {failed} failed"));
+        }
+        if left > 0 {
+            detail.push_str(&format!(", {left} back in the queue"));
+        }
+        let status = match (done, failed) {
+            _ if left > 0 => "stopped",
+            (_, 0) => "success",
+            (0, _) => "failed",
+            _ => "partial",
         };
         self.events.job(&self.db.finish_job(job, status, detail).await?);
         Ok(())
@@ -155,7 +174,7 @@ impl Downloader {
         let path = if item.kind == "photo" {
             let path =
                 folder.join(paths::file_name(&self.settings.filename_pattern, item, &item.ext));
-            self.photos.run(ATTEMPTS, || self.fetch(&item.url, &path)).await?;
+            self.photos.run(ATTEMPTS, || self.save_photo(item, &path)).await?;
             path
         } else {
             self.save_video(item, &raw, &folder).await?
@@ -187,19 +206,19 @@ impl Downloader {
             .await
     }
 
-    async fn fetch(&self, url: &str, path: &Path) -> Result<(), Attempt> {
-        let resp = check(self.client.get(url).send().await?)?;
+    async fn save_photo(&self, item: &Item, path: &Path) -> Result<(), Attempt> {
+        let resp = check(self.client.get(&item.url).send().await?)?;
         let kind = resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok());
         if kind.is_some_and(|k| k.starts_with("text/")) {
             return Err(anyhow!("received a web page instead of the image").into());
         }
+        let photo = resp.bytes().await?;
+        let tagged = exif::embed(&photo, item).unwrap_or_else(|e| {
+            log::warn!("{} is saved without its date and caption: {e:#}", path.display());
+            None
+        });
         let part = TempFile::beside(path, ".part");
-        let mut file = BufWriter::with_capacity(BUFFER, File::create(part.path()).await?);
-        let mut body = resp.bytes_stream();
-        while let Some(chunk) = body.next().await {
-            file.write_all(&chunk?).await?;
-        }
-        file.flush().await?;
+        fs::write(part.path(), tagged.as_deref().unwrap_or(&photo)).await?;
         fs::rename(part.path(), path).await?;
         Ok(())
     }

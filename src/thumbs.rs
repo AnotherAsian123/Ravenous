@@ -50,6 +50,15 @@ impl Thumbs {
         Self { settings, slots: Semaphore::new(AT_ONCE) }
     }
 
+    fn path(&self, tweet_id: &str, idx: i64) -> PathBuf {
+        self.settings.previews_dir().join(format!("{tweet_id}_{idx}.jpg"))
+    }
+
+    /// The original was deleted.
+    pub async fn forget(&self, tweet_id: &str, idx: i64) {
+        let _ = fs::remove_file(self.path(tweet_id, idx)).await; // there may be none
+    }
+
     /// The small copy of a post's file, made now if there is none yet.
     pub async fn of(
         &self,
@@ -58,7 +67,7 @@ impl Thumbs {
         kind: &str,
         source: &Path,
     ) -> anyhow::Result<PathBuf> {
-        let thumb = self.settings.previews_dir().join(format!("{tweet_id}_{idx}.jpg"));
+        let thumb = self.path(tweet_id, idx);
         if fs::try_exists(&thumb).await? {
             return Ok(thumb);
         }

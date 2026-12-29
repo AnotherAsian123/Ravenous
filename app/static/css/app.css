@@ -236,7 +236,7 @@ body {
 
 .btn-ghost:hover { border-color: var(--icy); color: var(--icy); }
 
-.btn-danger:hover { border-color: var(--failure); color: var(--failure); }
+.btn-danger:hover, .btn.armed { border-color: var(--failure); color: var(--failure); }
 
 .spinner {
   width: 1em;
@@ -271,6 +271,10 @@ body {
   letter-spacing: 0.06em;
 }
 
+.queue-name { display: flex; align-items: center; gap: 0.75rem; }
+
+.queue:not(:has(#queue-body .post-card)) #queue-clear { display: none; }
+
 .queue-empty { font-size: 0.9rem; opacity: 0.7; }
 
 .download-controls {
@@ -280,7 +284,9 @@ body {
   flex-wrap: wrap;
 }
 
-.download-controls input {
+.download-controls input,
+.history-filter input,
+.history-filter select {
   background: var(--charcoal);
   border: 1px solid rgb(188 204 224 / 0.25);
   border-radius: calc(var(--radius) - 4px);
@@ -293,10 +299,18 @@ body {
   transition: border-color 0.2s ease;
 }
 
-.download-controls input:focus {
+.download-controls input:focus,
+.history-filter input:focus,
+.history-filter select:focus {
   outline: none;
   border-color: var(--sapphire);
 }
+
+.history-filter { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+
+.history-filter > select { flex: 1 1 9rem; min-width: 0; }
+
+.history-filter > input { flex: 3 1 15rem; max-width: none; }
 
 .post-card {
   background: var(--charcoal);
@@ -480,20 +494,6 @@ body {
 
 .tab.active { color: var(--icy); border-bottom-color: var(--sapphire); }
 
-.history-search {
-  background: var(--charcoal);
-  border: 1px solid rgb(188 204 224 / 0.25);
-  border-radius: calc(var(--radius) - 4px);
-  color: var(--icy);
-  padding: 0.5rem 0.75rem;
-  font: inherit;
-  font-size: 0.85rem;
-  width: 18rem;
-  max-width: 60vw;
-}
-
-.history-search:focus { outline: none; border-color: var(--sapphire); }
-
 .view-toggle { display: flex; }
 
 .view-toggle .btn { padding: 0.5rem 0.8rem; border-radius: calc(var(--radius) - 4px) 0 0 calc(var(--radius) - 4px); }
@@ -643,7 +643,9 @@ html:has(.viewer[open]) { overflow: hidden; }
 
 .viewer-bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1rem; }
 
-.viewer-bar span { margin-right: auto; color: var(--icy); font-size: 0.9rem; }
+.viewer-bar span { margin-right: auto; color: var(--icy); font-size: 0.9rem; min-width: 0; overflow-wrap: anywhere; }
+
+.viewer-bar .btn { flex-shrink: 0; }
 
 .viewer-stage {
   flex: 1;
@@ -746,6 +748,8 @@ html:has(.viewer[open]) { overflow: hidden; }
 
 .report-title { color: var(--icy); font-size: 1.1rem; }
 
+.report-stop { margin-left: auto; }
+
 .report-note { margin-top: 0.5rem; font-size: 0.9rem; }
 
 .report-bar {
@@ -793,6 +797,17 @@ html:has(.viewer[open]) { overflow: hidden; }
 .tab-row .tab { flex-shrink: 0; }
 
 button.tile { border: none; cursor: zoom-in; color: var(--pale); }
+
+.tile-gone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem;
+  font-size: 0.75rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+  opacity: 0.6;
+}
 
 .report-list { list-style: none; font-size: 0.85rem; }
 
@@ -1097,7 +1112,7 @@ button.tile { border: none; cursor: zoom-in; color: var(--pale); }
 
 .job-success { color: var(--aqua); }
 .job-failed { color: var(--failure); }
-.job-partial { color: var(--icy); }
+.job-partial, .job-stopped { color: var(--icy); }
 
 .job-body { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; flex: 1; }
 
@@ -1116,7 +1131,7 @@ button.tile { border: none; cursor: zoom-in; color: var(--pale); }
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
-  z-index: 100;
+  z-index: 300; /* in the viewer, above its arrows and caption */
   max-width: min(24rem, calc(100vw - 2.5rem));
 }
 
@@ -1175,8 +1190,7 @@ button.tile { border: none; cursor: zoom-in; color: var(--pale); }
 
   .download-controls { width: 100%; }
 
-  .download-controls input,
-  .history-search { flex: 1; width: auto; max-width: none; }
+  .download-controls input { flex: 1; width: auto; max-width: none; }
 
   .download-controls .btn { flex-shrink: 0; }
 
@@ -1187,4 +1201,8 @@ button.tile { border: none; cursor: zoom-in; color: var(--pale); }
   .tab { padding: 0.6rem 0.8rem; }
 
   .report-stats { grid-template-columns: repeat(2, 1fr); }
+
+  .viewer-bar { padding-inline: 0.6rem; }
+
+  .viewer-bar .btn { padding-inline: 0.6rem; }
 }

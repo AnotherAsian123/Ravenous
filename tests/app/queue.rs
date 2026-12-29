@@ -1,6 +1,6 @@
 use std::{fs, time::Duration};
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::support::*;
 
@@ -180,4 +180,69 @@ async fn folder_suggestions_go_two_levels_deep() {
     // disks are not asked again for every page load
     fs::create_dir(ravenous.downloads().join("new")).unwrap();
     assert_eq!(ravenous.get("/api/folders").await.count("<option"), 3);
+}
+
+#[tokio::test]
+async fn the_whole_queue_can_be_cleared() {
+    let mut ravenous = Ravenous::start().await;
+    ravenous.host.post("81", "ann", &["photo"]);
+    ravenous.host.post("82", "ann", &["photo", "photo"]);
+    ravenous.host.post("83", "ben", &["photo", "photo"]);
+    ravenous.host.answer("media/82_2", [Served::error(404)]);
+    ravenous.add(&["81", "82"]).await;
+    ravenous.download().await;
+    ravenous.post("/api/history/81/requeue", &[]).await;
+    ravenous.add(&["83"]).await;
+    assert_eq!(ravenous.get("/api/queue").await.count("post-card"), 3);
+
+    let page = ravenous.delete("/api/queue").await;
+    assert_eq!(page.toast(), "Cleared 3 posts from the queue.");
+    assert!(page.has("Nothing queued yet"));
+    // what is on the disk is still in History
+    let history = ravenous.get("/api/history").await;
+    assert_eq!(history.count("data-file="), 2);
+    assert!(history.has("81/1") && history.has("82/1"));
+    // and what was never downloaded can be added again
+    assert_eq!(ravenous.add(&["83"]).await.toast(), "Added 1 post to the queue.");
+
+    ravenous.host.hold();
+    ravenous.post("/api/download", &[]).await;
+    let page = ravenous.delete("/api/queue").await;
+    assert!(page.toast().starts_with("Nothing to clear") && page.count("status-downloading") == 2);
+    ravenous.host.open();
+    assert_eq!(ravenous.job().await["detail"], "2 downloaded");
+}
+
+/// What the button on X's pages does.
+#[tokio::test]
+async fn posts_can_be_sent_from_x() {
+    let ravenous = Ravenous::start().await;
+    let script = ravenous.get("/companion/ravenous.user.js").await;
+    assert!(script.header("content-type").starts_with("text/javascript"));
+    assert!(script.has(&format!("const SERVER = \"{}\";", ravenous.url)));
+    assert!(script.has("// @connect      127.0.0.1\n") && !script.has("__"), "{}", script.text);
+    let proxied = ravenous
+        .client
+        .get(format!("{}/companion/ravenous.user.js", ravenous.url))
+        .header("host", "ravenous.example")
+        .header("x-forwarded-proto", "https");
+    let proxied = proxied.send().await.unwrap().text().await.unwrap();
+    assert!(proxied.contains("\"https://ravenous.example\""));
+
+    ravenous.host.post("91", "someone", &["photo"]);
+    ravenous.host.answer("i/status/92", [Served::error(503)]);
+    let send = async |id: &str| -> Value {
+        let page = ravenous.post("/api/companion", &[("text", &link(id))]).await;
+        serde_json::from_str(&page.text).unwrap()
+    };
+    let sent = send("91").await;
+    assert_eq!(
+        (&sent["level"], &sent["message"]),
+        (&json!("success"), &json!("Added 1 post to the queue."))
+    );
+    assert_eq!(send("91").await["message"], "1 already queued.");
+    let failed = send("92").await;
+    assert_eq!(failed["level"], "error");
+    assert!(!failed["message"].as_str().unwrap().contains("back in the box"), "{failed}");
+    assert!(ravenous.get("/api/queue").await.has("@someone"));
 }

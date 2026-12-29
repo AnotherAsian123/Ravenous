@@ -28,6 +28,7 @@ use crate::{
     limiter::{Attempt, Limiter, check},
     logging::FailureDetail,
     resolver::{gallerydl, photo_url},
+    running::Running,
     tools::{self, TempFile},
 };
 
@@ -39,6 +40,7 @@ pub struct Watcher {
     settings: Arc<Settings>,
     db: Db,
     events: Arc<Events>,
+    jobs: Arc<Running>,
     client: reqwest::Client,
     cookies: Arc<Cookies>,
     thumbs: Limiter,
@@ -85,6 +87,7 @@ impl Watcher {
         settings: Arc<Settings>,
         db: Db,
         events: Arc<Events>,
+        jobs: Arc<Running>,
         client: reqwest::Client,
         cookies: Arc<Cookies>,
     ) -> Self {
@@ -93,6 +96,7 @@ impl Watcher {
             settings,
             db,
             events,
+            jobs,
             client,
             cookies,
             running: AtomicBool::new(false),
@@ -149,27 +153,32 @@ impl Watcher {
             return Ok(());
         }
 
+        let stopped = self.jobs.start(job);
         let (mut new, mut failures) = (0, 0);
-        for account in &accounts {
-            match self.fetch_account(account).await {
-                Ok(added) => new += added,
-                Err(e) => {
-                    failures += 1;
-                    let action = format!("watch fetch @{}", account.handle);
-                    FailureDetail {
-                        action: &action,
-                        account: &account.handle,
-                        ..Default::default()
+        let work = async {
+            for account in &accounts {
+                match self.fetch_account(account).await {
+                    Ok(added) => new += added,
+                    Err(e) => {
+                        failures += 1;
+                        let action = format!("watch fetch @{}", account.handle);
+                        FailureDetail {
+                            action: &action,
+                            account: &account.handle,
+                            ..Default::default()
+                        }
+                        .write(&e);
                     }
-                    .write(&e);
                 }
             }
-        }
+        };
+        let finished = self.jobs.unless_stopped(job, stopped, work).await;
         if let Err(e) = self.prune().await {
             log::warn!("Old digest thumbnails could not be removed: {e:?}");
         }
 
         let status = match failures {
+            _ if !finished => "stopped",
             0 => "success",
             n if n == count => "failed",
             _ => "partial",

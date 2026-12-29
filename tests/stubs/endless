@@ -1,0 +1,8 @@
+#!/bin/sh
+# Stand-in for a tool that takes for ever: notes its process id beside the cookies.
+while [ $# -gt 1 ]; do
+    [ "$1" = --cookies ] && folder=${2%/*}
+    shift
+done
+echo $$ > "$folder/pid"
+exec sleep 600

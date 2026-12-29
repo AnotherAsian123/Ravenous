@@ -24,15 +24,23 @@ const onLiveEvent = {
   // Sent on every connection. After the first one, anything may have happened
   // while the connection was down (a sleeping phone, a container update).
   hello() {
-    if (greeted) ["sse-queue", "sse-history", "sse-digest", "sse-job"].forEach(forward);
+    if (greeted) {
+      ["sse-queue", "sse-history", "sse-digest", "sse-job"].forEach(forward);
+      refreshJobs();
+    }
     greeted = true;
   },
   queue: requestQueueRefresh,
-  media: (e) => updateChip(JSON.parse(e.data)),
+  media(e) {
+    updateChip(JSON.parse(e.data));
+    refreshJobs();
+  },
+  started: refreshJobs,
   digest: () => forward("sse-digest"),
   history: () => forward("sse-history"),
   job(e) {
     forward("sse-job");
+    refreshJobs();
     // history changes when a job lands (or on the rare "history" event above),
     // so refresh it here instead of on every queue tick
     forward("sse-history");
@@ -528,6 +536,58 @@ document.addEventListener("click", (e) => {
   }
 });
 
+// --- jobs --------------------------------------------------------------------
+// The Jobs tab shows the list, or the report of one job. It is only fetched
+// while someone looks at it.
+const jobsBody = document.getElementById("jobs-body");
+const shownJob = { id: null, part: "downloads", all: false };
+let jobsTimer = null;
+
+function openJob(id, part = "downloads", all = false) {
+  Object.assign(shownJob, { id, part, all });
+  document.getElementById("bell-dropdown").classList.remove("open");
+  document.getElementById("settings-panel").classList.remove("open");
+  document.getElementById("tab-jobs").click();
+  loadJobs();
+}
+
+function closeJob() {
+  shownJob.id = null;
+  loadJobs();
+}
+
+// Whenever the tab comes into view
+let jobsWidth = 0;
+new ResizeObserver(([{ contentRect }]) => {
+  const appeared = !jobsWidth && contentRect.width;
+  jobsWidth = contentRect.width;
+  if (appeared) loadJobs();
+}).observe(jobsBody);
+
+// A running job reports every single file: at most one refresh in 1.5 seconds.
+function refreshJobs() {
+  jobsTimer ??= setTimeout(loadJobs, 1500);
+}
+
+async function loadJobs() {
+  clearTimeout(jobsTimer);
+  jobsTimer = null;
+  if (!jobsWidth) return;
+  const { id, part, all } = shownJob;
+  let html;
+  try {
+    const resp = await fetch(id === null ? "/api/jobs" : `/api/jobs/${id}?part=${part}&all=${all}`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    html = await resp.text();
+  } catch {
+    showToast({ message: "Could not load the jobs. Is Ravenous still running?", level: "error" });
+    return;
+  }
+  if (id !== shownJob.id || part !== shownJob.part || all !== shownJob.all) return; // something else was opened
+  document.getElementById("jobs-back").hidden = id === null;
+  htmx.swap(jobsBody, html, { swapStyle: "morph:innerHTML" }, { contextElement: jobsBody });
+}
+
 // --- toasts and bubbles -------------------------------------------------------
 // Toasts: transient summaries (auto-fade unless sticky). Bubbles: job outcomes
 // that stay until clicked, then fade out.
@@ -565,10 +625,33 @@ function showBubble(job) {
   title.textContent = `${job.status === "success" ? "✓" : job.status === "failed" ? "✗" : "⚠"} ${job.label}`;
   const body = document.createElement("span");
   body.textContent = job.detail + " — click to dismiss";
-  el.append(title, document.createElement("br"), body);
+  const report = document.createElement("button");
+  report.className = "btn btn-ghost bubble-report";
+  report.textContent = "Report";
+  report.onclick = () => openJob(job.id); // and the click also dismisses
+  el.append(title, document.createElement("br"), body, report);
 }
 
 document.body.addEventListener("toast", (e) => showToast(e.detail));
+
+// --- history: list or carousel, as last chosen --------------------------------
+const VIEW_KEY = "ravenous-history-view";
+
+function savedView() {
+  try {
+    return localStorage.getItem(VIEW_KEY) === "carousel" ? "carousel" : "list";
+  } catch {
+    return "list"; // storage blocked
+  }
+}
+
+function saveView(view) {
+  try {
+    localStorage.setItem(VIEW_KEY, view);
+  } catch {
+    /* storage blocked */
+  }
+}
 
 // --- PWA -----------------------------------------------------------------
 if ("serviceWorker" in navigator) {

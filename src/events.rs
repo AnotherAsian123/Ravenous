@@ -33,8 +33,8 @@ impl Events {
 
     /// One item changed status. Pages update that chip in place, so a long
     /// queue is not sent again for every finished file.
-    pub fn media(&self, id: i64, status: &str) {
-        self.send("media", json!({"id": id, "status": status}).to_string());
+    pub fn media(&self, id: i64, status: &str, job: i64) {
+        self.send("media", json!({"id": id, "status": status, "job": job}).to_string());
     }
 
     /// History changed without a job finishing.
@@ -46,11 +46,15 @@ impl Events {
         self.send("digest", "1".into());
     }
 
+    pub fn job_started(&self) {
+        self.send("started", "1".into());
+    }
+
     pub fn job(&self, job: &crate::db::Job) {
         self.send(
             "job",
             json!({
-                "kind": job.kind, "label": job.label,
+                "id": job.id, "kind": job.kind, "label": job.label,
                 "status": job.status, "detail": job.detail,
             })
             .to_string(),

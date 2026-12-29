@@ -109,6 +109,18 @@ pub fn error_reason(error: &str) -> String {
     }
 }
 
+/// A long text without its middle: the start names the command, the end says
+/// what went wrong.
+pub fn excerpt(text: &str, limit: usize) -> String {
+    let length = text.chars().count();
+    if length <= limit {
+        return text.to_owned();
+    }
+    let start: String = text.chars().take(limit / 4).collect();
+    let end: String = text.chars().skip(length - (limit - limit / 4)).collect();
+    format!("{start}\n  [...] the log file has the rest\n{end}")
+}
+
 /// The frontend variation: short, friendly, no internals.
 pub fn summarise_error(action: &str, error: &str) -> String {
     format!("{action} failed: {} — see the log file for full details.", error_reason(error))
@@ -124,7 +136,8 @@ pub struct FailureDetail<'a> {
 }
 
 impl FailureDetail<'_> {
-    pub fn write(&self, error: &anyhow::Error) {
+    /// Returns what it wrote.
+    pub fn write(&self, error: &anyhow::Error) -> String {
         let mut lines = vec![format!("FAILED: {}", self.action)];
         for (label, value) in [
             ("tweet:    ", self.tweet_url),
@@ -143,7 +156,9 @@ impl FailureDetail<'_> {
             lines.push(format!("  output:\n{}", tool.output));
         }
         lines.push(format!("  error:     {error:?}"));
-        log::error!(target: FAILED, "{}", lines.join("\n"));
+        let text = lines.join("\n");
+        log::error!(target: FAILED, "{text}");
+        text
     }
 }
 
@@ -156,6 +171,13 @@ mod tests {
         assert_eq!(error_reason("boom\ndetails"), "boom");
         assert_eq!(error_reason(&"é".repeat(300)).chars().count(), 120);
         assert_eq!(error_reason(" "), "unknown error");
+    }
+
+    #[test]
+    fn excerpts_keep_both_ends() {
+        assert_eq!(excerpt("short", 8), "short");
+        let cut = excerpt("éé middle, long gone, the end", 8);
+        assert!(cut.starts_with("éé\n") && cut.ends_with("\nhe end"), "{cut}");
     }
 
     #[test]

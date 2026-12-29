@@ -44,6 +44,8 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
     let app = App::new(settings)?;
     let watcher = app.watcher.clone();
     tokio::spawn(async move { watcher.run_daily().await });
+    let thumbs = app.thumbs.clone();
+    tokio::spawn(async move { thumbs.prune_daily().await });
 
     let listener = tokio::net::TcpListener::bind(address)
         .await

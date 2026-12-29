@@ -1,11 +1,10 @@
-//! The settings drawer and the notification bell.
+//! The settings drawer.
 
 use std::sync::Arc;
 
 use axum::{
     Form,
     extract::{Multipart, Path, State},
-    response::{Html, IntoResponse},
 };
 use serde::Deserialize;
 
@@ -100,22 +99,6 @@ fn sort_failed(folder: String, error: anyhow::Error) -> Reply {
     log::warn!("Sorting {folder:?} failed: {error:?}");
     page(views::SortPlan { moves: Vec::new(), folder, applied: String::new() })
         .with_toast("error", sentence(&error))
-}
-
-// --- notification bell ----------------------------------------------------------
-
-pub async fn jobs(State(app): Ctx) -> Reply {
-    let jobs = app.db.jobs(30).await?;
-    app.db.mark_jobs_seen().await?;
-    page(views::Jobs { jobs })
-}
-
-pub async fn jobs_badge(State(app): Ctx) -> Reply {
-    let badge = match app.db.unseen_jobs().await? {
-        0 => String::new(),
-        n => format!("<span class=\"bell-badge\">{n}</span>"),
-    };
-    Ok(Html(badge).into_response())
 }
 
 // --- cookies --------------------------------------------------------------------

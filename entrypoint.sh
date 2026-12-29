@@ -6,11 +6,13 @@ set -e
 PUID="${PUID:-99}"
 PGID="${PGID:-100}"
 
-mkdir -p "$CONFIG_DIR/logs" "$CONFIG_DIR/cookies" "$CONFIG_DIR/cache/thumbs" "$DOWNLOADS_DIR"
-# Own the small dirs recursively; the thumbnail cache can hold thousands of
+mkdir -p "$CONFIG_DIR/logs" "$CONFIG_DIR/cookies" "$CONFIG_DIR/cache/thumbs" \
+    "$CONFIG_DIR/cache/previews" "$DOWNLOADS_DIR"
+# Own the small dirs recursively; the picture caches can hold thousands of
 # files (all created by the app user anyway), so only its dirs are touched -
 # a recursive chown of everything made container starts crawl.
-chown "$PUID:$PGID" "$CONFIG_DIR" "$CONFIG_DIR/cache" "$CONFIG_DIR/cache/thumbs" "$DOWNLOADS_DIR"
+chown "$PUID:$PGID" "$CONFIG_DIR" "$CONFIG_DIR/cache" "$CONFIG_DIR/cache/thumbs" \
+    "$CONFIG_DIR/cache/previews" "$DOWNLOADS_DIR"
 chown -R "$PUID:$PGID" "$CONFIG_DIR/logs" "$CONFIG_DIR/cookies"
 find "$CONFIG_DIR" -maxdepth 1 -type f -exec chown "$PUID:$PGID" {} +
 

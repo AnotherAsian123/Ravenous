@@ -25,8 +25,15 @@ quality**, queues them for review, and batch-downloads into per-account folders.
   fancam-preview shots never touch the library.
 - **History & dedupe** — everything downloaded is searchable; re-adding a post
   tells you when it was downloaded, with one-click re-download.
+- **Carousel & viewer** — swipe through everything in History, or open any
+  picture or video full size. Both show the files on your server, so they work
+  after a post is gone from X.
+- **Job reports** — the *Jobs* tab lists what ran and what is running. Each
+  report has its progress, the files it saved, its posts, an activity log and
+  the full details of every failure.
 - **Notification centre** — job outcomes as floating bubbles (click to
-  dismiss) plus a bell dropdown of timestamped successes/failures.
+  dismiss) plus a bell dropdown of timestamped successes/failures. Both open
+  the job's report.
 - **Cookies** — upload a Twitter/X `cookies.txt` for age-restricted/NSFW posts
   and watch mode. Files exported from other sites are detected and refused.
 - **Sorter** — scans a folder of loose media and files it into per-account
@@ -79,7 +86,7 @@ services:
 | `MAX_CONCURRENT` | `2` | Simultaneous downloads of each kind: images, videos, post lookups (polite by default) |
 | `RESOLVER_URL` | `https://api.fxtwitter.com` | FxEmbed instance for post resolution |
 | `WATCH_FETCH_TIME` | `06:00` | Daily digest fetch time (HH:MM) |
-| `THUMB_RETENTION_DAYS` | `30` | Digest thumbnail cache pruning |
+| `THUMB_RETENTION_DAYS` | `30` | Days to keep the small pictures of the digest, carousel and job reports in `/config/cache` |
 | `YTDLP_AUTOUPDATE` | `true` | Self-update yt-dlp/gallery-dl on start |
 
 Every setting, the port, `/config` and its database are the same as in the
@@ -113,6 +120,9 @@ full detail — exact command run (cookies redacted), exit code, complete tool
 output, every underlying cause — in `/config/logs/ravenous.log`. Failed items are also
 listed one-per-line in `/config/logs/failed_downloads.log` and can be
 re-queued with one click.
+
+The last 500 jobs keep a report in the database: about 100 bytes per file, and
+up to 4 KB for each failure.
 
 ## Development
 

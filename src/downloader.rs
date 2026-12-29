@@ -23,7 +23,7 @@ use crate::{
     db::{Db, Item},
     events::Events,
     limiter::{Attempt, Limiter, check},
-    logging::{FailureDetail, summarise_error},
+    logging::{FailureDetail, excerpt, summarise_error},
     paths,
     tools::TempFile,
     video,
@@ -31,6 +31,9 @@ use crate::{
 
 const ATTEMPTS: u32 = 4;
 const BUFFER: usize = 1 << 18;
+/// Letters of a failure's details kept for the job report. The log file has
+/// all of it; a tool can print a great deal.
+const DETAIL_KEPT: usize = 4_000;
 
 pub struct Downloader {
     settings: Arc<Settings>,
@@ -75,12 +78,14 @@ impl Downloader {
         if count == 0 {
             return Ok(0);
         }
-        self.events.queue();
         let plural = if count == 1 { "" } else { "s" };
         let job = self
             .db
             .create_job("download", format!("Batch download ({count} item{plural})"))
             .await?;
+        self.db.add_job_items(job, &items).await?;
+        self.events.queue();
+        self.events.job_started();
         let (this, dest) = (self.clone(), dest.to_owned());
         tokio::spawn(async move {
             if let Err(e) = this.run_batch(job, items, dest).await {
@@ -101,7 +106,7 @@ impl Downloader {
         let total = items.len();
         for item in items {
             let (this, dest) = (self.clone(), dest.clone());
-            tasks.spawn(async move { this.download_item(item, &dest).await });
+            tasks.spawn(async move { this.download_item(job, item, &dest).await });
         }
         let done = tasks.join_all().await.into_iter().filter(|ok| *ok).count();
         let failed = total - done;
@@ -114,16 +119,16 @@ impl Downloader {
         Ok(())
     }
 
-    async fn download_item(&self, item: Item, dest: &str) -> bool {
+    async fn download_item(&self, job: i64, item: Item, dest: &str) -> bool {
         let label = format!("{}_{}.{}", item.tweet_id, item.idx, item.ext);
         let saved = self.save(&item, dest).await;
         let (status, stored) = match &saved {
             Ok(path) => {
                 log::info!("Downloaded {} -> {}", item.url, path.display());
-                ("done", self.db.set_media_done(item.id, path.display().to_string()).await)
+                ("done", self.db.set_media_done(job, item.id, path.display().to_string()).await)
             }
             Err(error) => {
-                FailureDetail {
+                let detail = FailureDetail {
                     action: &format!("{} download {label}", item.kind),
                     tweet_url: &item.post_url,
                     media_url: &item.url,
@@ -131,13 +136,14 @@ impl Downloader {
                 }
                 .write(error);
                 let summary = summarise_error(&format!("Downloading {label}"), &error.to_string());
-                ("failed", self.db.set_media_failed(item.id, summary).await)
+                let detail = excerpt(&detail, DETAIL_KEPT);
+                ("failed", self.db.set_media_failed(job, item.id, summary, detail).await)
             }
         };
         if let Err(e) = stored {
             log::error!("Could not record {label} as {status}: {e:?}");
         }
-        self.events.media(item.id, status);
+        self.events.media(item.id, status, job);
         saved.is_ok()
     }
 

@@ -142,6 +142,7 @@ impl Watcher {
             .db
             .create_job("watch", format!("Watch fetch ({count} account{})", plural(count)))
             .await?;
+        self.events.job_started();
         if self.cookies.file().is_none() {
             let detail = "Twitter cookies required — upload them in Settings".into();
             self.events.job(&self.db.finish_job(job, "failed", detail).await?);

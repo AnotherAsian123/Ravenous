@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use axum::{
-    Form,
+    Form, Json,
     extract::{Path, Query, State},
     http::StatusCode,
     response::IntoResponse,
@@ -34,6 +34,35 @@ pub async fn history(State(app): Ctx, Query(Browse { q, offset, shown }): Query<
     let limit = shown.clamp(HISTORY_PAGE, 50 * HISTORY_PAGE);
     let (posts, has_more) = app.db.history(&q, limit, offset).await?;
     page(views::History { posts, q, offset, next: has_more.then_some(offset + limit) })
+}
+
+/// A page of History as a plain list of files, for the carousel.
+pub async fn history_files(
+    State(app): Ctx,
+    Query(Browse { q, offset, shown }): Query<Browse>,
+) -> Reply {
+    let limit = shown.clamp(HISTORY_PAGE, 50 * HISTORY_PAGE);
+    let (posts, has_more) = app.db.history(&q, limit, offset).await?;
+    let files: Vec<_> = posts
+        .iter()
+        .flat_map(|post| {
+            post.media.iter().map(move |m| {
+                json!({
+                    "file": format!("{}/{}", post.tweet_id, m.idx),
+                    "kind": m.kind, "width": m.width, "height": m.height,
+                    "handle": post.author_handle, "text": post.text,
+                    "when": post.downloaded_at, "link": post.url,
+                })
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "files": files,
+        "total": app.db.history_files(&q).await?,
+        "posts": offset + posts.len(),
+        "more": has_more,
+    }))
+    .into_response())
 }
 
 pub async fn requeue(State(app): Ctx, Path(id): Path<String>) -> Reply {

@@ -283,7 +283,8 @@ body {
 }
 
 .download-controls input,
-.download-controls select {
+.history-filter input,
+.history-filter select {
   background: var(--charcoal);
   border: 1px solid rgb(188 204 224 / 0.25);
   border-radius: calc(var(--radius) - 4px);
@@ -297,10 +298,17 @@ body {
 }
 
 .download-controls input:focus,
-.download-controls select:focus {
+.history-filter input:focus,
+.history-filter select:focus {
   outline: none;
   border-color: var(--sapphire);
 }
+
+.history-filter { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+
+.history-filter > select { flex: 1 1 9rem; min-width: 0; }
+
+.history-filter > input { flex: 3 1 15rem; max-width: none; }
 
 .post-card {
   background: var(--charcoal);
@@ -484,20 +492,6 @@ body {
 
 .tab.active { color: var(--icy); border-bottom-color: var(--sapphire); }
 
-.history-search {
-  background: var(--charcoal);
-  border: 1px solid rgb(188 204 224 / 0.25);
-  border-radius: calc(var(--radius) - 4px);
-  color: var(--icy);
-  padding: 0.5rem 0.75rem;
-  font: inherit;
-  font-size: 0.85rem;
-  width: 18rem;
-  max-width: 60vw;
-}
-
-.history-search:focus { outline: none; border-color: var(--sapphire); }
-
 .view-toggle { display: flex; }
 
 .view-toggle .btn { padding: 0.5rem 0.8rem; border-radius: calc(var(--radius) - 4px) 0 0 calc(var(--radius) - 4px); }
@@ -647,7 +641,9 @@ html:has(.viewer[open]) { overflow: hidden; }
 
 .viewer-bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1rem; }
 
-.viewer-bar span { margin-right: auto; color: var(--icy); font-size: 0.9rem; }
+.viewer-bar span { margin-right: auto; color: var(--icy); font-size: 0.9rem; min-width: 0; overflow-wrap: anywhere; }
+
+.viewer-bar .btn { flex-shrink: 0; }
 
 .viewer-stage {
   flex: 1;
@@ -1151,8 +1147,7 @@ button.tile { border: none; cursor: zoom-in; color: var(--pale); }
 
   .download-controls { width: 100%; }
 
-  .download-controls input,
-  .history-search { flex: 1; width: auto; max-width: none; }
+  .download-controls input { flex: 1; width: auto; max-width: none; }
 
   .download-controls .btn { flex-shrink: 0; }
 
@@ -1163,4 +1158,8 @@ button.tile { border: none; cursor: zoom-in; color: var(--pale); }
   .tab { padding: 0.6rem 0.8rem; }
 
   .report-stats { grid-template-columns: repeat(2, 1fr); }
+
+  .viewer-bar { padding-inline: 0.6rem; }
+
+  .viewer-bar .btn { padding-inline: 0.6rem; }
 }

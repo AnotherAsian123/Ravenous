@@ -1,6 +1,7 @@
 //! The web page: htmx partials, live events and the static files behind them.
 
 pub mod assets;
+mod companion;
 mod files;
 mod jobs;
 mod library;
@@ -36,6 +37,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/static/{*path}", get(assets::serve))
         .route("/thumbs/{name}", get(assets::thumbnail))
         .route("/share", get(queue::share))
+        .route("/companion/ravenous.user.js", get(companion::script))
+        .route("/api/companion", post(companion::add))
         .route("/api/events", get(live_events))
         .route("/api/queue", get(queue::show).delete(queue::clear))
         .route("/api/queue/{id}", delete(queue::remove))

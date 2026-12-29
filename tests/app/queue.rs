@@ -1,6 +1,6 @@
 use std::{fs, time::Duration};
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::support::*;
 
@@ -211,4 +211,38 @@ async fn the_whole_queue_can_be_cleared() {
     assert!(page.toast().starts_with("Nothing to clear") && page.count("status-downloading") == 2);
     ravenous.host.open();
     assert_eq!(ravenous.job().await["detail"], "2 downloaded");
+}
+
+/// What the button on X's pages does.
+#[tokio::test]
+async fn posts_can_be_sent_from_x() {
+    let ravenous = Ravenous::start().await;
+    let script = ravenous.get("/companion/ravenous.user.js").await;
+    assert!(script.header("content-type").starts_with("text/javascript"));
+    assert!(script.has(&format!("const SERVER = \"{}\";", ravenous.url)));
+    assert!(script.has("// @connect      127.0.0.1\n") && !script.has("__"), "{}", script.text);
+    let proxied = ravenous
+        .client
+        .get(format!("{}/companion/ravenous.user.js", ravenous.url))
+        .header("host", "ravenous.example")
+        .header("x-forwarded-proto", "https");
+    let proxied = proxied.send().await.unwrap().text().await.unwrap();
+    assert!(proxied.contains("\"https://ravenous.example\""));
+
+    ravenous.host.post("91", "someone", &["photo"]);
+    ravenous.host.answer("i/status/92", [Served::error(503)]);
+    let send = async |id: &str| -> Value {
+        let page = ravenous.post("/api/companion", &[("text", &link(id))]).await;
+        serde_json::from_str(&page.text).unwrap()
+    };
+    let sent = send("91").await;
+    assert_eq!(
+        (&sent["level"], &sent["message"]),
+        (&json!("success"), &json!("Added 1 post to the queue."))
+    );
+    assert_eq!(send("91").await["message"], "1 already queued.");
+    let failed = send("92").await;
+    assert_eq!(failed["level"], "error");
+    assert!(!failed["message"].as_str().unwrap().contains("back in the box"), "{failed}");
+    assert!(ravenous.get("/api/queue").await.has("@someone"));
 }

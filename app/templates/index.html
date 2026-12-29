@@ -64,30 +64,29 @@
   <div x-show="tab === 'history'" x-data="{ view: savedView() }" x-effect="saveView(view)" x-cloak>
     <div class="queue-head">
       <h2 class="queue-title">History</h2>
-      <div class="download-controls">
-        <div class="view-toggle" role="group" aria-label="History view">
-          <button type="button" class="btn btn-ghost" :class="{ active: view === 'list' }"
-                  :aria-pressed="view === 'list'" @click="view = 'list'">List</button>
-          <button type="button" class="btn btn-ghost" :class="{ active: view === 'carousel' }"
-                  :aria-pressed="view === 'carousel'" @click="view = 'carousel'; $nextTick(() => document.getElementById('carousel').scrollIntoView({ block: 'nearest' }))">Carousel</button>
-        </div>
-        <form class="download-controls" id="history-filter" autocomplete="off"
-              hx-get="/api/history" hx-target="#history-body" hx-swap="morph:innerHTML"
-              hx-trigger="input delay:300ms, submit">
-          <select name="account" aria-label="Account" hx-get="/api/history/accounts" hx-swap="innerHTML"
-                  hx-trigger="click from:#tab-history once, sse-history from:body delay:300ms">
-            <option value="">All accounts</option>
-          </select>
-          <select name="kind" aria-label="Kind of file">
-            <option value="">Images and videos</option>
-            <option value="images">Images</option>
-            <option value="videos">Videos</option>
-          </select>
-          <input class="history-search" type="search" name="q" aria-label="Search"
-                 placeholder="search account, text, or post id">
-        </form>
+      <div class="view-toggle" role="group" aria-label="History view">
+        <button type="button" class="btn btn-ghost" :class="{ active: view === 'list' }"
+                :aria-pressed="view === 'list'" @click="view = 'list'">List</button>
+        <button type="button" class="btn btn-ghost" :class="{ active: view === 'carousel' }"
+                :aria-pressed="view === 'carousel'" @click="view = 'carousel'; $nextTick(() => document.getElementById('carousel').scrollIntoView({ block: 'nearest' }))">Carousel</button>
       </div>
     </div>
+    <form class="history-filter" id="history-filter" autocomplete="off"
+          hx-get="/api/history" hx-target="#history-body" hx-swap="morph:innerHTML"
+          hx-trigger="input delay:300ms, submit">
+      <select name="account" aria-label="Account"
+              hx-get="/api/history/accounts" hx-target="this" hx-swap="innerHTML"
+              hx-trigger="click from:#tab-history once, sse-history from:body delay:300ms">
+        <option value="">All accounts</option>
+      </select>
+      <select name="kind" aria-label="Kind of file">
+        <option value="">Images and videos</option>
+        <option value="images">Images</option>
+        <option value="videos">Videos</option>
+      </select>
+      <input type="search" name="q" aria-label="Search"
+             placeholder="search account, text, or post id">
+    </form>
     <div class="carousel" id="carousel" x-show="view === 'carousel'"
          role="region" aria-roledescription="carousel" aria-label="Downloaded files">
       <p class="queue-empty" id="carousel-empty" hidden></p>

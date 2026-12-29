@@ -79,27 +79,44 @@ pub(super) async fn add(app: &App, post: Post) -> anyhow::Result<bool> {
 #[derive(Deserialize)]
 pub struct Links {
     #[serde(default)]
-    text: String,
+    pub text: String,
     #[serde(default)]
     thread_mode: bool,
 }
 
 /// Looks up every link in the text and queues the posts that have media.
 ///
-/// Cards appear one by one as they resolve, and one bad link never costs the
-/// rest of the batch. Links that failed only because the lookup service was
-/// unreachable are named in the `retry` event, so the page can hand them back
-/// instead of losing them.
+/// Links that failed only because the lookup service was unreachable are named
+/// in the `retry` event, so the page can hand them back instead of losing them.
 pub async fn ingest(State(app): Ctx, Form(links): Form<Links>) -> Reply {
     let ids = extract_tweet_ids(&links.text);
     if ids.is_empty() {
         return queue_page(&app).await.with_toast("info", "No post links found in that text.");
     }
+    let (mut notice, retry) = add_links(&app, ids, links.thread_mode).await?;
+    if !retry.is_empty() {
+        let are = if retry.len() == 1 { " is" } else { "s are" };
+        let message = notice["message"].as_str().unwrap_or_default();
+        notice["message"] =
+            format!("{message} {} link{are} back in the box to try again.", retry.len()).into();
+    }
+    queue_page(&app).await.triggering(json!({"toast": notice, "retry": retry}))
+}
 
+/// Queues the posts that have media. Returns a toast that says what became of
+/// them all, and the ids that are worth another try.
+///
+/// Cards appear one by one as they resolve, and one bad link never costs the
+/// rest of the batch.
+pub(super) async fn add_links(
+    app: &Arc<App>,
+    ids: Vec<String>,
+    whole_threads: bool,
+) -> anyhow::Result<(Value, Vec<String>)> {
     let (mut added, mut duplicates, mut downloaded, mut no_media) = (0, 0, 0, 0);
     let mut downloaded_when = String::new();
     let mut failures = Vec::new();
-    let mut lookups = look_up(&app, ids, links.thread_mode);
+    let mut lookups = look_up(app, ids, whole_threads);
     while let Some((id, found)) = lookups.next().await {
         let posts = match found {
             Ok(posts) => posts,
@@ -112,7 +129,7 @@ pub async fn ingest(State(app): Ctx, Form(links): Form<Links>) -> Reply {
             let id = post.tweet_id.clone();
             if post.media.is_empty() {
                 no_media += 1;
-            } else if add(&app, post).await? {
+            } else if add(app, post).await? {
                 added += 1;
             } else if let Some(PostState::Downloaded(when)) = app.db.post_state(id).await? {
                 downloaded += 1;
@@ -139,25 +156,21 @@ pub async fn ingest(State(app): Ctx, Form(links): Form<Links>) -> Reply {
     if no_media > 0 {
         parts.push(format!("{no_media} had no media."));
     }
-    let retry: Vec<&str> = failures
-        .iter()
-        .filter(|(_, e)| matches!(e, ResolveError::Unavailable(_)))
-        .map(|(id, _)| id.as_str())
-        .collect();
     let mut level = if added > 0 { "success" } else { "info" };
     if !failures.is_empty() {
         level = if added > 0 { "info" } else { "error" };
         parts.push(failure_summary(&failures));
-        if !retry.is_empty() {
-            let are = if retry.len() == 1 { " is" } else { "s are" };
-            parts.push(format!("{} link{are} back in the box to try again.", retry.len()));
-        }
     }
     let mut notice = toast(level, parts.join(" "));
     if !failures.is_empty() {
         notice["sticky"] = Value::Bool(true); // a failure must not fade before it is read
     }
-    queue_page(&app).await.triggering(json!({"toast": notice, "retry": retry}))
+    let retry = failures
+        .into_iter()
+        .filter(|(_, e)| matches!(e, ResolveError::Unavailable(_)))
+        .map(|(id, _)| id)
+        .collect();
+    Ok((notice, retry))
 }
 
 /// One sentence for however many links of a batch failed.

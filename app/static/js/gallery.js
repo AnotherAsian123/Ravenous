@@ -92,7 +92,7 @@ viewer.addEventListener("keydown", (e) => {
 
 byId("viewer-delete").addEventListener("click", async (e) => {
   const button = e.currentTarget;
-  if (!confirmed(button, "Confirm delete")) return;
+  if (!confirmed(button, "Confirm?")) return;
   const { files, index } = viewing;
   const item = files[index];
   button.disabled = true;
@@ -463,7 +463,7 @@ byId("carousel-on").addEventListener("click", () => goTo(target + 1));
 byId("carousel-open").addEventListener("click", openCentre);
 
 document.addEventListener("keydown", (e) => {
-  if (!stage.offsetParent || viewer.open || e.target.closest("input, textarea, video")) return;
+  if (!stage.offsetParent || viewer.open || e.target.closest("input, select, textarea, video")) return;
   // from where it is heading: pressing twice moves by two
   const to = { ArrowLeft: target - 1, ArrowRight: target + 1, Home: 0, End: last() }[e.key];
   if (to === undefined || e.ctrlKey || e.altKey || e.metaKey) return;

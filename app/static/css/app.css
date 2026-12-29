@@ -8,6 +8,8 @@
   --failure: #D64550;    /* failure states (approved addition) */
   --bg: #232B3A;         /* darker charcoal derivative for page bg */
   --radius: 12px;
+  color-scheme: dark;    /* scrollbars, lists and other parts the browser draws */
+  scrollbar-color: rgb(188 204 224 / 0.3) transparent;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -655,16 +657,57 @@ html:has(.viewer[open]) { overflow: hidden; }
 .viewer-stage img,
 .viewer-stage video { max-width: 100%; max-height: 100%; border-radius: 8px; }
 
-.viewer-text {
-  max-width: 42rem;
-  max-height: 6rem;
-  margin: 0 auto;
-  padding: 0.75rem 1rem 1rem;
-  overflow-y: auto;
-  overflow-wrap: anywhere;
+.viewer-caption {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: min(60rem, 100% - 2rem);
+  height: 3rem;
+  margin: 0.6rem auto 0.8rem;
   font-size: 0.9rem;
-  text-align: center;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
+
+.viewer-words { flex: 1; min-width: 0; }
+
+.viewer-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.viewer-tags { display: none; margin-top: 0.4rem; font-size: 0.8rem; opacity: 0.6; }
+
+.viewer-tags span { display: inline-block; }
+
+#viewer-more { flex-shrink: 0; }
+
+/* opened: a card that grows upwards over the photo */
+.viewer-caption.open { z-index: 201; } /* the arrows are at 200 */
+
+.viewer-caption.open .viewer-words {
+  position: absolute;
+  inset: auto -0.5rem 0;
+  max-height: 50vh;
+  padding: 0.9rem 5.5rem 0.9rem 1.1rem;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  border-radius: var(--radius);
+  background: var(--charcoal);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.45);
+}
+
+.viewer-caption.open .viewer-text { display: block; white-space: pre-line; }
+
+.viewer-caption.open .viewer-tags { display: block; }
+
+.viewer-caption.open .viewer-tags:empty { display: none; }
+
+.viewer-caption.open #viewer-more { position: absolute; right: 0.5rem; bottom: 0.7rem; }
 
 @keyframes fade-in { from { opacity: 0; } }
 

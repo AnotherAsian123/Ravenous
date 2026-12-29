@@ -14,8 +14,9 @@
     for review, and batch-downloads into per-account folders. Features: multi-link
     paste and thread mode, daily watch-mode digest (browse thumbnails before
     downloading), download history with dedupe, failed-batch requeue, cookies
-    support for age-restricted posts, an automatic per-account sorter, and a
-    mobile PWA share target.
+    support for age-restricted posts, an automatic per-account sorter, post date and
+    caption written into the files (for Immich and the like), a button for x.com
+    itself, and a mobile PWA share target.
   </Overview>
   <Category>Downloaders: MediaApp:Photos MediaApp:Video</Category>
   <WebUI>http://[IP]:[PORT:8080]</WebUI>

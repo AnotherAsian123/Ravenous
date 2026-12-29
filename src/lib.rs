@@ -5,10 +5,12 @@ pub mod cookies;
 pub mod db;
 pub mod downloader;
 pub mod events;
+pub mod exif;
 pub mod limiter;
 pub mod logging;
 pub mod paths;
 pub mod resolver;
+pub mod running;
 pub mod sorter;
 pub mod thumbs;
 pub mod tools;
@@ -29,6 +31,7 @@ pub struct App {
     pub events: Arc<events::Events>,
     pub cookies: Arc<cookies::Cookies>,
     pub resolver: Arc<resolver::Resolver>,
+    pub running: Arc<running::Running>,
     pub downloader: Arc<downloader::Downloader>,
     pub watcher: Arc<watch::Watcher>,
     pub sorter: sorter::Sorter,
@@ -48,6 +51,7 @@ impl App {
         let settings = Arc::new(settings);
         let db = db::Db::open(&settings.db_path())?;
         let events = Arc::new(events::Events::default());
+        let running = Arc::new(running::Running::default());
         let cookies = Arc::new(cookies::Cookies::new(settings.cookies_dir()));
         let resolver =
             Arc::new(resolver::Resolver::new(settings.clone(), client.clone(), cookies.clone()));
@@ -56,6 +60,7 @@ impl App {
                 settings.clone(),
                 db.clone(),
                 events.clone(),
+                running.clone(),
                 client.clone(),
                 cookies.clone(),
             )),
@@ -63,6 +68,7 @@ impl App {
                 settings.clone(),
                 db.clone(),
                 events.clone(),
+                running.clone(),
                 client,
                 cookies.clone(),
             )),
@@ -72,6 +78,7 @@ impl App {
             settings,
             db,
             events,
+            running,
             cookies,
             resolver,
         }))

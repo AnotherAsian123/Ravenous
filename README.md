@@ -9,13 +9,16 @@ quality**, queues them for review, and batch-downloads into per-account folders.
 - **Drop zone** — paste or drag in as many post links as you like, then add them
   to the queue together. They are looked up in the background, so you can carry
   on pasting. Or share straight from the Twitter app on mobile (PWA share target).
+- **Button on X** — a small button under posts on x.com sends them to your queue,
+  without copying links ([how to install it](#button-on-x)).
 - **Original quality** — images fetched at `name=orig` with the true format
   preserved (jpg/png/webp, never transcoded); videos straight from X in the best
   quality it holds, with metadata, thumbnail and English captions embedded.
   Twitter "GIFs" are saved as the MP4s they really are.
 - **Queue, don't grab** — resolved posts land in a reviewable queue with
   thumbnails and copyable direct links; press the ✕ on any image you don't want
-  (*Restore* brings it back), then download per-batch when ready.
+  (*Restore* brings it back), then download per-batch when ready. *Clear queue*
+  empties it in one go.
 - **Thread mode** — optionally pull the author's own reply chain along with the
   linked post (other people's replies never included).
 - **Retweets** — resolve to the original post; files are credited and saved to
@@ -23,14 +26,16 @@ quality**, queues them for review, and batch-downloads into per-account folders.
 - **Watch mode** — watch accounts; a daily digest of thumbnails shows what's
   new, and *you* choose what gets downloaded in full quality. Junky
   fancam-preview shots never touch the library.
-- **History & dedupe** — everything downloaded is searchable; re-adding a post
-  tells you when it was downloaded, with one-click re-download.
+- **History & dedupe** — everything downloaded is searchable, and can be narrowed
+  to one account, or to only images or only videos. Re-adding a post tells you
+  when it was downloaded, with one-click re-download.
 - **Carousel & viewer** — swipe through everything in History, or open any
   picture or video full size. Both show the files on your server, so they work
-  after a post is gone from X.
+  after a post is gone from X. The viewer can also delete a file from the server.
 - **Job reports** — the *Jobs* tab lists what ran and what is running. Each
   report has its progress, the files it saved, its posts, an activity log and
-  the full details of every failure.
+  the full details of every failure. *Stop* ends a running job: what it has saved
+  stays, and the rest goes back to the queue.
 - **Notification centre** — job outcomes as floating bubbles (click to
   dismiss) plus a bell dropdown of timestamped successes/failures. Both open
   the job's report.
@@ -38,8 +43,10 @@ quality**, queues them for review, and batch-downloads into per-account folders.
   and watch mode. Files exported from other sites are detected and refused.
 - **Sorter** — scans a folder of loose media and files it into per-account
   folders (sidecar-aware, dry-run first).
-- **Metadata** — every file gets a sidecar JSON (full post text, author,
-  timestamps, raw API payload) and the same data is queryable in the app.
+- **Metadata** — the post's date, author and text are written into the files
+  themselves, so a photo app such as Immich sorts them by the day they were
+  posted. Every file also gets a sidecar JSON (full post text, author, timestamps,
+  raw API payload), and the same data is queryable in the app.
 
 - **Light** — one small Rust program: about 10 MB of memory when idle, and it
   is up in milliseconds.
@@ -99,6 +106,30 @@ downloader. To unlock them: log in to x.com in your browser, export cookies
 with a "cookies.txt" extension (Netscape format), and upload the file under
 **Settings → Cookies → Twitter / X**. Cookies persist in `/config/cookies/`
 across restarts. Watch mode also requires them (timeline enumeration).
+
+## Button on X
+
+A small script in your browser adds the button to posts with pictures or videos:
+
+1. Install the [Tampermonkey](https://www.tampermonkey.net) or
+   [Violentmonkey](https://violentmonkey.github.io) extension.
+2. In Chrome or Edge, open that extension's details and switch on **Allow User
+   Scripts**.
+3. Open Ravenous under the address you normally use, then **Settings → Button on
+   X → Install the script**.
+
+The first time you press the button, the extension may ask whether the script may
+reach your server. The script only knows the address it was installed from, so
+install it again if that changes. A post that only quotes someone else's pictures
+has no button: open the quoted post for that.
+
+## Photos
+
+The date, author and text go into the EXIF data of JPG and PNG files, which is
+almost everything on X. The picture itself is not touched. The date is in the
+timezone set with `TZ`. A WebP file is saved as it came, and so is a photo that
+already has EXIF data. Photos downloaded by earlier versions stay as they are;
+*Download again* in History replaces them with ones that have the date.
 
 ## Videos
 

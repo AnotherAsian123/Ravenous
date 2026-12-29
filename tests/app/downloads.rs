@@ -44,6 +44,28 @@ async fn a_batch_lands_files_sidecars_and_history() {
 }
 
 #[tokio::test]
+async fn photos_carry_the_details_of_their_post() {
+    let mut ravenous = Ravenous::start().await;
+    ravenous.host.post("103", "artist", &["photo", "photo"]);
+    let picture = b"\xff\xdb\0\x03x and the picture";
+    let photo = [b"\xff\xd8", &picture[..]].concat();
+    ravenous.host.answer("media/103_1", [Served::ok("image/jpeg", photo)]);
+    ravenous.add(&["103"]).await;
+    assert_eq!(ravenous.download().await["detail"], "2 downloaded");
+    let folder = ravenous.downloads().join("artist");
+    let saved = fs::read(folder.join("103_1.jpg")).unwrap();
+    assert!(saved.starts_with(b"\xff\xd8\xff\xe1") && saved.ends_with(picture));
+    let text = String::from_utf8_lossy(&saved);
+    assert!(text.contains("Post 103\0") && text.contains("ARTIST (@artist)\0"));
+    assert!(text.contains("\x002014:03:0"), "{text}");
+
+    // one that cannot take them is kept as it came
+    assert_eq!(fs::read(folder.join("103_2.jpg")).unwrap(), PIXELS);
+    let log = fs::read_to_string(LOGS.path().join("ravenous.log")).unwrap();
+    assert!(log.contains("103_2.jpg is saved without its date and caption"));
+}
+
+#[tokio::test]
 async fn removed_images_are_never_downloaded() {
     let mut ravenous = Ravenous::start().await;
     ravenous.host.post("102", "picky", &["photo", "photo", "photo"]);

@@ -1,6 +1,7 @@
 //! The web page: htmx partials, live events and the static files behind them.
 
 pub mod assets;
+mod companion;
 mod files;
 mod jobs;
 mod library;
@@ -36,8 +37,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/static/{*path}", get(assets::serve))
         .route("/thumbs/{name}", get(assets::thumbnail))
         .route("/share", get(queue::share))
+        .route("/companion/ravenous.user.js", get(companion::script))
+        .route("/api/companion", post(companion::add))
         .route("/api/events", get(live_events))
-        .route("/api/queue", get(queue::show))
+        .route("/api/queue", get(queue::show).delete(queue::clear))
         .route("/api/queue/{id}", delete(queue::remove))
         .route("/api/queue/{id}/media/{idx}", delete(queue::remove_media))
         .route("/api/queue/{id}/restore", post(queue::restore_media))
@@ -46,7 +49,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/folders", get(queue::folders))
         .route("/api/history", get(library::history))
         .route("/api/history/files", get(library::history_files))
+        .route("/api/history/accounts", get(library::accounts))
         .route("/api/history/{id}/requeue", post(library::requeue))
+        .route("/api/files/{id}/{idx}", delete(files::delete))
         .route("/api/digest", get(library::digest))
         .route("/api/digest/queue", post(library::queue_digest))
         .route("/api/watch", get(settings::watched).post(settings::watch))
@@ -56,6 +61,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/sort/apply", post(settings::sort_apply))
         .route("/api/jobs", get(jobs::list))
         .route("/api/jobs/{id}", get(jobs::report))
+        .route("/api/jobs/{id}/stop", post(jobs::stop))
         .route("/api/notifications", get(jobs::bell))
         .route("/api/notifications/badge", get(jobs::badge))
         .route("/api/cookies", get(settings::cookies))

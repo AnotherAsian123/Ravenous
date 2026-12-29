@@ -1,0 +1,4 @@
+<option value="">All accounts</option>
+{% for (handle, files) in accounts %}
+<option value="{{ handle }}"{% if *handle == chosen %} selected{% endif %}>@{{ handle }} ({{ files }})</option>
+{% endfor %}

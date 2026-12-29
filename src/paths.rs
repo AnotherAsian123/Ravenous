@@ -3,7 +3,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::bail;
-use chrono::DateTime;
+use chrono::{DateTime, Utc};
 
 use crate::db::Item;
 
@@ -56,10 +56,14 @@ pub fn file_stem(pattern: &str, item: &Item) -> String {
     name.strip_suffix(&format!(".{EXT}")).unwrap_or(&name).replace(EXT, "")
 }
 
+/// When a post was made, if that is known.
+pub fn time_of(item: &Item) -> Option<DateTime<Utc>> {
+    DateTime::from_timestamp(item.created_timestamp, 0).filter(|_| item.created_timestamp != 0)
+}
+
 /// The day a post was made, as YYYYMMDD.
 pub fn date_of(item: &Item) -> Option<String> {
-    let at = DateTime::from_timestamp(item.created_timestamp, 0)?;
-    (item.created_timestamp != 0).then(|| at.format("%Y%m%d").to_string())
+    Some(time_of(item)?.format("%Y%m%d").to_string())
 }
 
 /// `folder` inside `base`; anything leading out of it is refused, also through

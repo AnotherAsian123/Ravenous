@@ -6,7 +6,7 @@ use askama::Template;
 
 use crate::{
     cookies::CookieInfo,
-    db::{Card, DigestItem, Job, JobItem, Watched},
+    db::{Card, DigestItem, Filter, Job, JobItem, Watched},
     sorter::Move,
 };
 
@@ -30,10 +30,18 @@ pub struct Folders {
 #[template(path = "partials/history.html")]
 pub struct History {
     pub posts: Vec<Card>,
-    pub q: String,
+    pub filter: Filter,
     pub offset: usize,
     /// Where the next page starts, if there is one.
     pub next: Option<usize>,
+}
+
+#[derive(Template)]
+#[template(path = "partials/accounts.html")]
+pub struct Accounts {
+    /// With their number of files.
+    pub accounts: Vec<(String, i64)>,
+    pub chosen: String,
 }
 
 #[derive(Template)]
@@ -170,6 +178,7 @@ impl Report {
                 status: match () {
                     () if done == total => "done",
                     () if count("failed") > 0 => "failed",
+                    () if count("stopped") > 0 => "stopped",
                     () if job.finished.is_none() => "downloading",
                     () => "interrupted",
                 },

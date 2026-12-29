@@ -4,6 +4,10 @@
   <span class="history-when">
     {%- if job.finished.is_some() %}finished {{ job.time() }}, took {{ job.took() }}{% else %}started {{ job.time() }}{% endif -%}
   </span>
+  {% if job.finished.is_none() %}
+  <button type="button" class="btn btn-ghost btn-danger report-stop" id="stop-{{ job.id }}"
+          hx-post="/api/jobs/{{ job.id }}/stop" hx-swap="none" hx-disabled-elt="this">Stop</button>
+  {% endif %}
 </div>
 {% if job.total == 0 || job.status == "failed" %}
 <p class="report-note">{{ job.detail }}{% if job.status == "failed" %} — see the log file for full details{% endif %}</p>
@@ -37,6 +41,9 @@
 {% endif %}
 <div class="digest-grid" data-gallery>
   {% for item in self.with_status("done") %}
+  {% if item.gone %}
+  <div class="tile tile-gone" id="file-{{ item.name() }}">{{ item.name() }}<br>removed since</div>
+  {% else %}
   <button type="button" class="tile" id="file-{{ item.name() }}" aria-label="View {{ item.kind }} {{ item.name() }}"
           data-file="{{ item.tweet_id }}/{{ item.idx }}" data-kind="{{ item.kind }}"
           data-handle="{{ item.author_handle }}" data-text="{{ item.text }}"
@@ -44,6 +51,7 @@
     <img class="tile-img" src="/files/{{ item.tweet_id }}/{{ item.idx }}/small" alt="{{ item.name() }}" loading="lazy">
     {% if item.kind != "photo" %}<span class="media-play tile-play">&#9654;</span>{% endif %}
   </button>
+  {% endif %}
   {% endfor %}
 </div>
 {% elif part == "posts" %}
@@ -59,7 +67,7 @@
 </ul>
 {% elif part == "log" %}
 <ol class="report-list report-log">
-  {% if let Some(finished) = job.finished %}<li id="log-end"><time>{{ finished.format("%H:%M:%S") }}</time> Finished: {{ job.detail }}</li>{% endif %}
+  {% if let Some(finished) = job.finished %}<li id="log-end"><time>{{ finished.format("%H:%M:%S") }}</time> {% if job.status == "stopped" %}Stopped{% else %}Finished{% endif %}: {{ job.detail }}</li>{% endif %}
   {% for item in self.log() %}
   <li id="log-{{ item.name() }}"><time>{{ item.at() }}</time>
     {% if item.status == "done" %}Saved {{ item.dest_path }}{% else %}<span class="job-failed">{{ item.error_summary }}</span>{% endif %}

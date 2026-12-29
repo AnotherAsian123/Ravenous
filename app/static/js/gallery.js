@@ -66,13 +66,45 @@ function showInViewer(index) {
   };
   viewerStage.replaceChildren(media);
   byId("viewer-title").textContent = `@${item.handle} · ${index + 1} / ${total}`;
-  byId("viewer-text").textContent = item.text;
+  showCaption(item.text);
   byId("viewer-post").href = item.link;
   byId("viewer-save").href = original(item);
   byId("viewer-back").hidden = index === 0;
   byId("viewer-on").hidden = index === files.length - 1;
   follow?.(index);
 }
+
+// A line or two of the caption. "More" opens all of it over the photo, which
+// therefore stays the same size under any caption.
+const caption = byId("viewer-caption");
+const captionText = byId("viewer-text");
+const captionTags = byId("viewer-tags");
+const captionMore = byId("viewer-more");
+
+function showCaption(text) {
+  // the hashtags that end a post are kept apart, unless they are all there is
+  const words = text.replace(/(^|\s)\s*(?:[#＃][^\s#＃]+\s*)+$/, "");
+  const tags = words.trim() ? text.slice(words.length).match(/[#＃][^\s#＃]+/g) ?? [] : [];
+  captionText.textContent = (words.trim() || text.trim()).replace(/\n\s*\n/g, "\n");
+  captionTags.replaceChildren(...tags.flatMap((tag) => {
+    const el = document.createElement("span");
+    el.textContent = tag;
+    return [el, " "];
+  }));
+  openCaption(false);
+}
+
+function openCaption(open) {
+  caption.classList.toggle("open", open);
+  captionMore.textContent = open ? "Less" : "More";
+  captionMore.ariaExpanded = open;
+  const cut = captionText.scrollHeight > captionText.clientHeight;
+  // invisible, not gone: the words must not change width
+  captionMore.style.visibility = open || cut || captionTags.childNodes.length ? "" : "hidden";
+}
+
+captionMore.addEventListener("click", () => openCaption(!caption.classList.contains("open")));
+addEventListener("resize", () => viewer.open && openCaption(caption.classList.contains("open")));
 
 const turnViewer = (by) => showInViewer(viewing.index + by);
 byId("viewer-back").addEventListener("click", () => turnViewer(-1));
@@ -83,7 +115,9 @@ viewer.addEventListener("close", () => {
   viewerStage.replaceChildren(); // stops a video
   viewer.after(byId("toasts"));
 });
-viewer.addEventListener("keydown", (e) => {
+// not on the viewer: a button that was just used and then hides loses the focus
+document.addEventListener("keydown", (e) => {
+  if (!viewer.open) return;
   if (e.key === "ArrowLeft") turnViewer(-1);
   else if (e.key === "ArrowRight") turnViewer(1);
   else return;

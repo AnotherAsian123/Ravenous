@@ -131,7 +131,13 @@
   <div class="viewer-stage" id="viewer-stage"></div>
   <button type="button" class="arrow arrow-back" id="viewer-back" aria-label="Previous file">&#8249;</button>
   <button type="button" class="arrow arrow-on" id="viewer-on" aria-label="Next file">&#8250;</button>
-  <p class="viewer-text" id="viewer-text"></p>
+  <div class="viewer-caption" id="viewer-caption">
+    <div class="viewer-words" id="viewer-words">
+      <p class="viewer-text" id="viewer-text"></p>
+      <p class="viewer-tags" id="viewer-tags"></p>
+    </div>
+    <button type="button" class="btn btn-ghost" id="viewer-more" aria-controls="viewer-words">More</button>
+  </div>
 </dialog>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>

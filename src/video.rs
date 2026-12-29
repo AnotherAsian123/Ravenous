@@ -123,7 +123,8 @@ fn join_segments(segments: &[String]) -> Option<String> {
     (!cues.is_empty()).then(|| format!("WEBVTT\n\n{}\n", cues.join("\n\n")))
 }
 
-/// The fields yt-dlp's --embed-metadata writes.
+/// The fields yt-dlp's --embed-metadata writes, and the exact time of the post:
+/// photo libraries sort videos by `creation_time`.
 fn tags(item: &Item) -> Vec<(&'static str, String)> {
     let words = LINK.replace_all(&item.text, "");
     let mut title = words.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -139,6 +140,7 @@ fn tags(item: &Item) -> Vec<(&'static str, String)> {
         ("synopsis", item.text.clone()),
         ("artist", item.author_name.clone()),
         ("comment", item.post_url.clone()),
+        ("creation_time", paths::time_of(item).map(|at| at.to_rfc3339()).unwrap_or_default()),
     ]
     .into_iter()
     .filter(|(_, value)| !value.is_empty())
@@ -551,6 +553,7 @@ mod tests {
         assert_eq!(tags[0], ("title", "Someone - look at this".into()));
         assert_eq!(tags[1], ("date", "20140303".into()));
         assert!(tags.contains(&("comment", "https://x.com/someone/status/55".into())));
+        assert!(tags.contains(&("creation_time", "2014-03-03T03:06:13+00:00".into())));
         let long = Item { text: "x".repeat(100), ..Item::default() };
         assert_eq!(super::tags(&long)[0].1, format!("{}...", "x".repeat(69)));
     }

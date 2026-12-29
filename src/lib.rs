@@ -5,6 +5,7 @@ pub mod cookies;
 pub mod db;
 pub mod downloader;
 pub mod events;
+pub mod exif;
 pub mod limiter;
 pub mod logging;
 pub mod paths;

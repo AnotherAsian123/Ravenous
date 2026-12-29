@@ -8,20 +8,16 @@ use std::{
 };
 
 use anyhow::anyhow;
-use futures_util::StreamExt;
 use reqwest::header::CONTENT_TYPE;
 use serde_json::{Value, json};
-use tokio::{
-    fs::{self, File},
-    io::{AsyncWriteExt, BufWriter},
-    task::JoinSet,
-};
+use tokio::{fs, task::JoinSet};
 
 use crate::{
     config::Settings,
     cookies::Cookies,
     db::{Db, Item},
     events::Events,
+    exif,
     limiter::{Attempt, Limiter, check},
     logging::{FailureDetail, excerpt, summarise_error},
     paths,
@@ -30,7 +26,6 @@ use crate::{
 };
 
 const ATTEMPTS: u32 = 4;
-const BUFFER: usize = 1 << 18;
 /// Letters of a failure's details kept for the job report. The log file has
 /// all of it; a tool can print a great deal.
 const DETAIL_KEPT: usize = 4_000;
@@ -155,7 +150,7 @@ impl Downloader {
         let path = if item.kind == "photo" {
             let path =
                 folder.join(paths::file_name(&self.settings.filename_pattern, item, &item.ext));
-            self.photos.run(ATTEMPTS, || self.fetch(&item.url, &path)).await?;
+            self.photos.run(ATTEMPTS, || self.save_photo(item, &path)).await?;
             path
         } else {
             self.save_video(item, &raw, &folder).await?
@@ -187,19 +182,19 @@ impl Downloader {
             .await
     }
 
-    async fn fetch(&self, url: &str, path: &Path) -> Result<(), Attempt> {
-        let resp = check(self.client.get(url).send().await?)?;
+    async fn save_photo(&self, item: &Item, path: &Path) -> Result<(), Attempt> {
+        let resp = check(self.client.get(&item.url).send().await?)?;
         let kind = resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok());
         if kind.is_some_and(|k| k.starts_with("text/")) {
             return Err(anyhow!("received a web page instead of the image").into());
         }
+        let photo = resp.bytes().await?;
+        let tagged = exif::embed(&photo, item).unwrap_or_else(|e| {
+            log::warn!("{} is saved without its date and caption: {e:#}", path.display());
+            None
+        });
         let part = TempFile::beside(path, ".part");
-        let mut file = BufWriter::with_capacity(BUFFER, File::create(part.path()).await?);
-        let mut body = resp.bytes_stream();
-        while let Some(chunk) = body.next().await {
-            file.write_all(&chunk?).await?;
-        }
-        file.flush().await?;
+        fs::write(part.path(), tagged.as_deref().unwrap_or(&photo)).await?;
         fs::rename(part.path(), path).await?;
         Ok(())
     }

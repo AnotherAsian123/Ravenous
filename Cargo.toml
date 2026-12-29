@@ -10,6 +10,7 @@ anyhow = "1.0.105"
 askama = "0.16.1"
 axum = { version = "0.8.9", features = ["multipart"] }
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+crc32fast = "1.5.6"
 fastrand = "2.5.0"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 log = { version = "0.4.35", features = ["std"] }

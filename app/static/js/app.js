@@ -37,7 +37,10 @@ const onLiveEvent = {
   },
   started: refreshJobs,
   digest: () => forward("sse-digest"),
-  history: () => forward("sse-history"),
+  history() {
+    forward("sse-history");
+    refreshJobs(); // a report shows which of its files are gone
+  },
   job(e) {
     forward("sse-job");
     refreshJobs();
@@ -259,6 +262,31 @@ function removeCard(btn, tweetId) {
     .finished.then(doDelete)
     .catch(doDelete);
   setTimeout(doDelete, 600); // backstop if animations stall
+}
+
+// --- things that cannot be undone take two clicks -----------------------------
+// The first click arms the button for a few seconds. True for the second one.
+function confirmed(button, question) {
+  if (button.classList.contains("armed")) {
+    disarm(button);
+    return true;
+  }
+  button.dataset.label = button.textContent;
+  button.textContent = question;
+  button.classList.add("armed");
+  button.disarming = setTimeout(disarm, 4000, button);
+  return false;
+}
+
+function disarm(button) {
+  if (!button.classList.contains("armed")) return;
+  clearTimeout(button.disarming);
+  button.textContent = button.dataset.label;
+  button.classList.remove("armed");
+}
+
+function clearQueue(button) {
+  if (confirmed(button, "Remove everything?")) changeQueue("DELETE", "/api/queue");
 }
 
 // --- choosing images: remove one, or restore the removed ones ----------------

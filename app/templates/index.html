@@ -32,7 +32,11 @@
 
   <div x-show="tab === 'queue'">
     <div class="queue-head">
-      <h2 class="queue-title">Queue</h2>
+      <div class="queue-name">
+        <h2 class="queue-title">Queue</h2>
+        <button type="button" class="btn btn-ghost btn-danger" id="queue-clear"
+                onclick="clearQueue(this)">Clear queue</button>
+      </div>
       <form class="download-controls" hx-post="/api/download"
             hx-target="#queue-body" hx-swap="morph:innerHTML">
         <input id="dest-input" name="dest" list="folder-options" autocomplete="off"
@@ -67,10 +71,21 @@
           <button type="button" class="btn btn-ghost" :class="{ active: view === 'carousel' }"
                   :aria-pressed="view === 'carousel'" @click="view = 'carousel'; $nextTick(() => document.getElementById('carousel').scrollIntoView({ block: 'nearest' }))">Carousel</button>
         </div>
-        <input class="history-search" id="history-search" type="search" name="q"
-               placeholder="search account, text, or post id"
-               hx-get="/api/history" hx-target="#history-body" hx-swap="morph:innerHTML"
-               hx-trigger="input changed delay:300ms, search">
+        <form class="download-controls" id="history-filter" autocomplete="off"
+              hx-get="/api/history" hx-target="#history-body" hx-swap="morph:innerHTML"
+              hx-trigger="input delay:300ms, submit">
+          <select name="account" aria-label="Account" hx-get="/api/history/accounts" hx-swap="innerHTML"
+                  hx-trigger="click from:#tab-history once, sse-history from:body delay:300ms">
+            <option value="">All accounts</option>
+          </select>
+          <select name="kind" aria-label="Kind of file">
+            <option value="">Images and videos</option>
+            <option value="images">Images</option>
+            <option value="videos">Videos</option>
+          </select>
+          <input class="history-search" type="search" name="q" aria-label="Search"
+                 placeholder="search account, text, or post id">
+        </form>
       </div>
     </div>
     <div class="carousel" id="carousel" x-show="view === 'carousel'"
@@ -91,7 +106,7 @@
     </div>
     <!-- Loaded when the tab is first opened, then again on job completions (sse-history),
          not on every queue tick. Keeps the search and the pages already open. -->
-    <div id="history-body" x-show="view === 'list'" data-gallery hx-get="/api/history" hx-include="#history-search"
+    <div id="history-body" x-show="view === 'list'" data-gallery hx-get="/api/history" hx-include="#history-filter"
          hx-vals="js:{ shown: document.querySelectorAll('.history-card').length }"
          hx-trigger="click from:#tab-history once, sse-history from:body delay:300ms"
          hx-swap="morph:innerHTML" hx-disinherit="*"></div>
@@ -111,6 +126,7 @@
     <span id="viewer-title"></span>
     <a class="btn btn-ghost" id="viewer-post" target="_blank" rel="noopener">Open post</a>
     <a class="btn btn-ghost" id="viewer-save" download>Save</a>
+    <button type="button" class="btn btn-ghost btn-danger" id="viewer-delete" title="Delete this file from the server">Delete</button>
     <button type="button" class="btn btn-ghost" id="viewer-close" aria-label="Close">&#10005;</button>
   </div>
   <div class="viewer-stage" id="viewer-stage"></div>

@@ -217,3 +217,96 @@ async fn loose_files_are_sorted_into_account_folders() {
         assert!(page.toast().contains(problem), "{}", page.toast());
     }
 }
+
+#[tokio::test]
+async fn history_can_be_filtered_by_account_and_kind() {
+    let mut ravenous = Ravenous::start().await;
+    ravenous.host.post("61", "alice", &["photo", "video", "gif"]);
+    ravenous.host.post("62", "alice", &["photo"]);
+    ravenous.host.post("63", "Bob_1", &["video"]);
+    ravenous.add(&["61", "62", "63"]).await;
+    assert!(!ravenous.get("/api/history/accounts").await.has("@"), "nothing downloaded yet");
+    for id in ["61_2", "61_3", "63_1"] {
+        ravenous.host.answer(format!("video/{id}.mp4"), [Served::ok("video/mp4", "x")]);
+    }
+    ravenous.download().await;
+
+    let accounts = ravenous.get("/api/history/accounts?account=Bob_1").await;
+    assert!(accounts.has("<option value=\"alice\">@alice (4)"), "{}", accounts.text);
+    assert!(accounts.has("<option value=\"Bob_1\" selected>@Bob_1 (1)"), "{}", accounts.text);
+    // the chosen one stays a choice after its last file is gone
+    assert!(ravenous.get("/api/history/accounts?account=eve").await.has("selected>@eve (0)"));
+
+    for (query, posts, files) in [
+        ("account=alice", 2, 4),
+        ("kind=images", 2, 2),
+        ("kind=videos", 2, 3),
+        ("account=alice&kind=videos", 1, 2),
+        ("account=alice&kind=images&q=62", 1, 1),
+        ("account=bob_1&kind=images", 0, 0),
+    ] {
+        let list = ravenous.get(&format!("/api/history?{query}")).await;
+        assert_eq!(
+            (list.count("history-card"), list.count("data-file=")),
+            (posts, files),
+            "{query}"
+        );
+        let page = ravenous.get(&format!("/api/history/files?{query}")).await;
+        let page: Value = serde_json::from_str(&page.text).unwrap();
+        assert_eq!(page["files"].as_array().unwrap().len(), files, "{query}");
+        assert_eq!(page["total"], files, "{query}");
+    }
+    assert!(ravenous.get("/api/history?kind=images&account=Bob_1").await.has("Nothing matches."));
+}
+
+#[tokio::test]
+async fn a_deleted_file_is_gone_everywhere() {
+    let mut ravenous = Ravenous::start().await;
+    ravenous.host.post("64", "artist", &["photo", "photo"]);
+    ravenous.add(&["64"]).await;
+    ravenous.download().await;
+    ravenous.get("/files/64/1/small").await;
+    let folder = ravenous.downloads().join("artist");
+    let small = ravenous.config().join("cache/previews/64_1.jpg");
+    assert!(small.exists());
+
+    assert_eq!(ravenous.delete("/api/files/64/1").await.status, 204);
+    let left: Vec<_> = fs::read_dir(&folder).unwrap().map(|f| f.unwrap().file_name()).collect();
+    assert_eq!(left.len(), 2, "{left:?}"); // the other one and its sidecar
+    assert!(!small.exists() && ravenous.get("/files/64/1").await.status == 404);
+    assert_eq!(ravenous.get("/api/history").await.count("data-file="), 1);
+    let report = ravenous.get("/api/jobs/1").await;
+    assert!(report.count("data-file=") == 1 && report.has("64_1<br>removed since"));
+    assert_eq!(ravenous.delete("/api/files/64/1").await.status, 204, "from another device");
+
+    // with its last file the post is forgotten, and can be added again
+    ravenous.delete("/api/files/64/2").await;
+    assert!(ravenous.get("/api/history").await.has("Nothing downloaded yet"));
+    assert!(ravenous.add(&["64"]).await.toast().starts_with("Added 1 post"));
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_deleted_stays_and_is_explained() {
+    let mut ravenous = Ravenous::start().await;
+    ravenous.host.post("65", "artist", &["photo"]);
+    ravenous.add(&["65"]).await;
+    ravenous.download().await;
+    // a folder in its place: not even root can remove that like a file
+    let path = ravenous.downloads().join("artist/65_1.jpg");
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    let page = ravenous.delete("/api/files/65/1").await;
+    assert_eq!(page.status, 500);
+    assert!(page.toast().starts_with("Deleting 65_1 failed"), "{}", page.toast());
+    let log = fs::read_to_string(LOGS.path().join("failed_downloads.log")).unwrap();
+    assert!(log.contains("FAILED: delete") && log.contains("artist/65_1.jpg"));
+    assert!(ravenous.get("/api/history").await.has("65/1"));
+
+    // nor while it is being downloaded again
+    fs::remove_dir(&path).unwrap();
+    ravenous.post("/api/history/65/requeue", &[]).await;
+    ravenous.host.hold();
+    ravenous.post("/api/download", &[]).await;
+    let page = ravenous.delete("/api/files/65/1").await;
+    assert_eq!((page.status, page.toast().contains("right now")), (409, true));
+}

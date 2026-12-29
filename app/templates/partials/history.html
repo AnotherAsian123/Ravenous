@@ -1,8 +1,10 @@
 {% if offset == 0 && posts.is_empty() %}
-{% if q.is_empty() %}
+{% if filter.is_empty() %}
 <p class="queue-empty">Nothing downloaded yet.</p>
+{% else if filter.search.is_empty() %}
+<p class="queue-empty">Nothing matches.</p>
 {% else %}
-<p class="queue-empty">No matches for &ldquo;{{ q }}&rdquo;.</p>
+<p class="queue-empty">No matches for &ldquo;{{ filter.search }}&rdquo;.</p>
 {% endif %}
 {% endif %}
 {% for post in posts %}
@@ -46,7 +48,7 @@
 {% endfor %}
 {% if let Some(next) = next %}
 <button class="btn btn-ghost history-more"
-        hx-get="/api/history?q={{ q | urlencode }}&amp;offset={{ next }}"
+        hx-get="/api/history?q={{ filter.search | urlencode }}&amp;account={{ filter.account | urlencode }}&amp;kind={{ filter.kind | urlencode }}&amp;offset={{ next }}"
         hx-target="this" hx-swap="outerHTML">
   Show more
   <span class="htmx-indicator spinner" aria-hidden="true"></span>

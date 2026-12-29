@@ -40,6 +40,7 @@ function openViewer(files, index, total = files.length, follow = null) {
   Object.assign(viewing, { files, total, follow });
   document.querySelectorAll("video[controls]").forEach((video) => video.pause());
   viewer.showModal();
+  viewer.append(byId("toasts")); // nothing else can be above an open dialog
   showInViewer(index);
 }
 
@@ -48,6 +49,7 @@ function showInViewer(index) {
   const item = files[index];
   if (!item) return;
   viewing.index = index;
+  disarm(byId("viewer-delete"));
   let media;
   if (item.kind === "photo") {
     media = new Image();
@@ -77,12 +79,43 @@ byId("viewer-back").addEventListener("click", () => turnViewer(-1));
 byId("viewer-on").addEventListener("click", () => turnViewer(1));
 byId("viewer-close").addEventListener("click", () => viewer.close());
 viewerStage.addEventListener("click", (e) => e.target === viewerStage && viewer.close());
-viewer.addEventListener("close", () => viewerStage.replaceChildren()); // stops a video
+viewer.addEventListener("close", () => {
+  viewerStage.replaceChildren(); // stops a video
+  viewer.after(byId("toasts"));
+});
 viewer.addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft") turnViewer(-1);
   else if (e.key === "ArrowRight") turnViewer(1);
   else return;
   e.preventDefault();
+});
+
+byId("viewer-delete").addEventListener("click", async (e) => {
+  const button = e.currentTarget;
+  if (!confirmed(button, "Confirm delete")) return;
+  const { files, index } = viewing;
+  const item = files[index];
+  button.disabled = true;
+  let resp = null;
+  try {
+    resp = await fetch(`/api/files/${item.file}`, { method: "DELETE" });
+  } catch {
+    /* no answer at all */
+  }
+  button.disabled = false;
+  if (!resp?.ok) {
+    const told = resp?.headers.get("HX-Trigger");
+    showToast(told
+      ? JSON.parse(told).toast
+      : { message: "Could not delete the file. Is Ravenous still running?", level: "error" });
+    return;
+  }
+  showToast({ message: "Deleted from the server.", level: "success" });
+  files.splice(files.indexOf(item), 1);
+  viewing.total -= 1;
+  if (!files.length) viewer.close();
+  // someone may have turned the page meanwhile
+  else showInViewer(Math.min(viewing.index > index ? viewing.index - 1 : viewing.index, files.length - 1));
 });
 
 let touch = null;
@@ -136,7 +169,7 @@ const FLICK = 0.16; // seconds of the release speed that count towards where it 
 const MAX_FLING = 3; // files one flick can travel
 
 const historyBody = byId("history-body");
-const search = byId("history-search");
+const filter = byId("history-filter");
 const stage = byId("carousel-stage");
 const slidesBox = byId("carousel-slides");
 
@@ -251,9 +284,9 @@ function describe() {
   empty.hidden = Boolean(item);
   stage.hidden = byId("carousel-caption").hidden = !item;
   if (!item) {
-    empty.textContent = search.value.trim()
-      ? `No matches for “${search.value.trim()}”.`
-      : "Nothing downloaded yet.";
+    const { q, account, kind } = Object.fromEntries(new FormData(filter));
+    if (q.trim()) empty.textContent = `No matches for “${q.trim()}”.`;
+    else empty.textContent = account || kind ? "Nothing matches." : "Nothing downloaded yet.";
     return;
   }
   byId("carousel-title").textContent =
@@ -441,10 +474,12 @@ document.addEventListener("keydown", (e) => {
 // --- contents
 // The same posts as the list, in the same order. Whatever makes the list load
 // (the first look, a search, a finished job) makes the carousel load too.
+const chosen = () => new URLSearchParams(new FormData(filter)).toString();
+
 async function fetchPage(offset, shown) {
   const ask = ++asked;
   try {
-    const resp = await fetch(`/api/history/files?${new URLSearchParams({ q: search.value, offset, shown })}`);
+    const resp = await fetch(`/api/history/files?${chosen()}&offset=${offset}&shown=${shown}`);
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const found = await resp.json();
     return ask === asked ? found : null; // null: a newer request is on its way
@@ -454,16 +489,17 @@ async function fetchPage(offset, shown) {
   }
 }
 
-let searched = null;
+let loaded = null;
 async function load() {
   stale = false;
-  const sameSearch = search.value === searched;
-  const found = await fetchPage(0, sameSearch ? page.posts : 0);
+  const wanted = chosen();
+  const same = wanted === loaded;
+  const found = await fetchPage(0, same ? page.posts : 0);
   if (!found) return;
-  searched = search.value;
+  loaded = wanted;
   // new files arrive in front: stay on the one being looked at
   const looking = page.files[centre]?.file;
-  const index = sameSearch ? found.files.findIndex((item) => item.file === looking) : 0;
+  const index = same ? found.files.findIndex((item) => item.file === looking) : 0;
   page = found;
   centre = Math.max(0, index);
   describe();

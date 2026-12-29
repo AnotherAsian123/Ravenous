@@ -13,36 +13,51 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{Reply, ReplyExt, page, queue, toast, views};
-use crate::App;
+use crate::{App, db::Filter};
 
 type Ctx = State<Arc<App>>;
 
 const HISTORY_PAGE: usize = 60;
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
+#[serde(default)]
 pub struct Browse {
-    #[serde(default)]
     q: String,
-    #[serde(default)]
+    account: String,
+    kind: String,
     offset: usize,
     /// How many posts the page already shows, so a refresh keeps them all.
-    #[serde(default)]
     shown: usize,
 }
 
-pub async fn history(State(app): Ctx, Query(Browse { q, offset, shown }): Query<Browse>) -> Reply {
-    let limit = shown.clamp(HISTORY_PAGE, 50 * HISTORY_PAGE);
-    let (posts, has_more) = app.db.history(&q, limit, offset).await?;
-    page(views::History { posts, q, offset, next: has_more.then_some(offset + limit) })
+impl Browse {
+    /// What to show, how much of it, and from where on.
+    fn read(self) -> (Filter, usize, usize) {
+        let filter = Filter { search: self.q, account: self.account, kind: self.kind };
+        (filter, self.shown.clamp(HISTORY_PAGE, 50 * HISTORY_PAGE), self.offset)
+    }
+}
+
+pub async fn history(State(app): Ctx, Query(browse): Query<Browse>) -> Reply {
+    let (filter, limit, offset) = browse.read();
+    let (posts, has_more) = app.db.history(&filter, limit, offset).await?;
+    page(views::History { posts, filter, offset, next: has_more.then_some(offset + limit) })
+}
+
+/// The choices for the account filter.
+pub async fn accounts(State(app): Ctx, Query(browse): Query<Browse>) -> Reply {
+    let chosen = browse.account;
+    let mut accounts = app.db.history_accounts().await?;
+    if !chosen.is_empty() && !accounts.iter().any(|(handle, _)| *handle == chosen) {
+        accounts.push((chosen.clone(), 0)); // its last file has just been deleted
+    }
+    page(views::Accounts { accounts, chosen })
 }
 
 /// A page of History as a plain list of files, for the carousel.
-pub async fn history_files(
-    State(app): Ctx,
-    Query(Browse { q, offset, shown }): Query<Browse>,
-) -> Reply {
-    let limit = shown.clamp(HISTORY_PAGE, 50 * HISTORY_PAGE);
-    let (posts, has_more) = app.db.history(&q, limit, offset).await?;
+pub async fn history_files(State(app): Ctx, Query(browse): Query<Browse>) -> Reply {
+    let (filter, limit, offset) = browse.read();
+    let (posts, has_more) = app.db.history(&filter, limit, offset).await?;
     let files: Vec<_> = posts
         .iter()
         .flat_map(|post| {
@@ -58,7 +73,7 @@ pub async fn history_files(
         .collect();
     Ok(Json(json!({
         "files": files,
-        "total": app.db.history_files(&q).await?,
+        "total": app.db.history_files(&filter).await?,
         "posts": offset + posts.len(),
         "more": has_more,
     }))

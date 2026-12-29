@@ -41,6 +41,9 @@
 {% endif %}
 <div class="digest-grid" data-gallery>
   {% for item in self.with_status("done") %}
+  {% if item.gone %}
+  <div class="tile tile-gone" id="file-{{ item.name() }}">{{ item.name() }}<br>removed since</div>
+  {% else %}
   <button type="button" class="tile" id="file-{{ item.name() }}" aria-label="View {{ item.kind }} {{ item.name() }}"
           data-file="{{ item.tweet_id }}/{{ item.idx }}" data-kind="{{ item.kind }}"
           data-handle="{{ item.author_handle }}" data-text="{{ item.text }}"
@@ -48,6 +51,7 @@
     <img class="tile-img" src="/files/{{ item.tweet_id }}/{{ item.idx }}/small" alt="{{ item.name() }}" loading="lazy">
     {% if item.kind != "photo" %}<span class="media-play tile-play">&#9654;</span>{% endif %}
   </button>
+  {% endif %}
   {% endfor %}
 </div>
 {% elif part == "posts" %}

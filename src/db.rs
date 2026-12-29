@@ -132,6 +132,11 @@ const CLAIMED: &str = "
     WHERE m.id IN (SELECT value FROM json_each(?1))
     ORDER BY p.added_at, p.tweet_id, m.idx";
 
+/// Removes a post that has nothing but skipped items left.
+const DROP_EMPTY: &str = "
+    DELETE FROM posts WHERE tweet_id = ?1 AND NOT EXISTS
+    (SELECT 1 FROM media_items WHERE tweet_id = ?1 AND status != 'skipped')";
+
 /// Posts columns for list views: raw_json (the full API payload, kilobytes per
 /// row) is deliberately excluded, nothing in the UI renders it.
 const CARD: &str = "tweet_id, url, author_handle, author_name, text, reposted_by, downloaded_at";
@@ -202,6 +207,14 @@ pub struct Job {
     pub failed: i64,
 }
 
+#[derive(Clone, Debug)]
+pub struct SavedFile {
+    pub kind: String,
+    pub path: PathBuf,
+    /// It is being downloaded again right now.
+    pub busy: bool,
+}
+
 /// What a download job did with one file.
 #[derive(Clone, Debug)]
 pub struct JobItem {
@@ -216,6 +229,8 @@ pub struct JobItem {
     pub finished: Option<DateTime<Local>>,
     /// Empty if the post has been removed since.
     pub text: String,
+    /// The file has been deleted since, or its post removed.
+    pub gone: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -260,24 +275,55 @@ fn local_time(utc: &str) -> String {
     local(utc).map_or_else(|| utc.to_owned(), |t| t.format("%Y-%m-%d %H:%M").to_string())
 }
 
-/// Which posts a search in History finds; `:like` is always used.
-fn history_filter(search: &str) -> (&'static str, String) {
-    let search = search.trim();
-    let mut like = String::with_capacity(search.len() + 2);
-    for c in search.chars() {
-        if matches!(c, '%' | '_' | '\\') {
-            like.push('\\'); // handles are full of underscores
-        }
-        like.push(c);
-    }
-    let filter = if like.is_empty() {
-        "AND :like != ''"
-    } else {
-        "AND (author_handle LIKE :like ESCAPE '\\' OR author_name LIKE :like ESCAPE '\\'
-              OR text LIKE :like ESCAPE '\\' OR tweet_id LIKE :like ESCAPE '\\')"
-    };
-    (filter, format!("%{like}%"))
+/// Which part of History to show; empty fields leave nothing out.
+#[derive(Clone, Debug, Default)]
+pub struct Filter {
+    pub search: String,
+    pub account: String,
+    /// "images" or "videos", GIFs among them
+    pub kind: String,
 }
+
+impl Filter {
+    pub fn is_empty(&self) -> bool {
+        self.search.trim().is_empty() && self.account.is_empty() && self.kind.is_empty()
+    }
+
+    fn shows(&self, kind: &str) -> bool {
+        self.kind.is_empty() || (kind == "photo") == (self.kind == "images")
+    }
+
+    /// The search text as a LIKE pattern.
+    fn like(&self) -> String {
+        let mut like = String::from("%");
+        for c in self.search.trim().chars() {
+            if matches!(c, '%' | '_' | '\\') {
+                like.push('\\'); // handles are full of underscores
+            }
+            like.push(c);
+        }
+        like + "%"
+    }
+
+    /// The condition for a post; `:like`, `:account` and `:kind` are always used.
+    fn posts(&self) -> String {
+        let search = if self.search.trim().is_empty() {
+            ":like != ''"
+        } else {
+            "(author_handle LIKE :like ESCAPE '\\' OR author_name LIKE :like ESCAPE '\\'
+              OR text LIKE :like ESCAPE '\\' OR tweet_id LIKE :like ESCAPE '\\')"
+        };
+        format!(
+            "downloaded_at IS NOT NULL AND {search}
+             AND (:account = '' OR author_handle = :account COLLATE NOCASE)
+             AND (:kind = '' OR EXISTS (SELECT 1 FROM media_items
+                  WHERE tweet_id = posts.tweet_id AND status = 'done' AND {KIND}))"
+        )
+    }
+}
+
+/// The condition for a file of the kind a [`Filter`] asks for.
+const KIND: &str = "(:kind = '' OR (kind = 'photo') = (:kind = 'images'))";
 
 fn json_list<T: serde::Serialize>(values: &[T]) -> String {
     serde_json::to_string(values).expect("plain lists always serialise")
@@ -492,14 +538,40 @@ impl Db {
                 params![tweet_id, idx],
             )?;
             if skipped > 0 {
-                tx.execute(
-                    "DELETE FROM posts WHERE tweet_id = ?1 AND NOT EXISTS
-                     (SELECT 1 FROM media_items WHERE tweet_id = ?1 AND status != 'skipped')",
-                    [&tweet_id],
-                )?;
+                tx.execute(DROP_EMPTY, [&tweet_id])?;
             }
             tx.commit()?;
             Ok(skipped > 0)
+        })
+        .await
+    }
+
+    /// Empties the queue, except for what is downloading right now. Returns how
+    /// many posts it touched.
+    ///
+    /// Files that are on the disk stay in History: those of a post that was only
+    /// partly downloaded, and those waiting to be downloaded again.
+    pub async fn clear_queue(&self) -> anyhow::Result<usize> {
+        self.run(|db| {
+            let tx = db.transaction()?;
+            let mut posts: Vec<String> = tx
+                .prepare(&format!(
+                    "UPDATE media_items SET error_summary = '',
+                     status = CASE dest_path WHEN '' THEN 'skipped' ELSE 'done' END,
+                     finished_at = CASE dest_path WHEN '' THEN NULL ELSE COALESCE(
+                         (SELECT MAX(i.finished_at) FROM job_items i
+                          WHERE i.media_id = media_items.id AND i.status = 'done'), {NOW}) END
+                     WHERE status IN ('pending', 'failed') RETURNING tweet_id"
+                ))?
+                .query_map([], |r| r.get(0))?
+                .collect::<Sql<_>>()?;
+            posts.sort();
+            posts.dedup();
+            for post in &posts {
+                tx.prepare_cached(DROP_EMPTY)?.execute([post])?;
+            }
+            tx.commit()?;
+            Ok(posts.len())
         })
         .await
     }
@@ -643,55 +715,112 @@ impl Db {
     /// whether there are more. Paged because the library grows without bound.
     pub async fn history(
         &self,
-        search: &str,
+        filter: &Filter,
         limit: usize,
         offset: usize,
     ) -> anyhow::Result<(Vec<Card>, bool)> {
-        let (filter, like) = history_filter(search);
+        let filter = filter.clone();
         self.run(move |db| {
             let mut cards: Vec<Card> = db
                 .prepare_cached(&format!(
-                    "SELECT {CARD} FROM posts WHERE downloaded_at IS NOT NULL {filter}
-                     ORDER BY downloaded_at DESC, tweet_id DESC LIMIT :limit OFFSET :offset"
+                    "SELECT {CARD} FROM posts WHERE {}
+                     ORDER BY downloaded_at DESC, tweet_id DESC LIMIT :limit OFFSET :offset",
+                    filter.posts()
                 ))?
                 .query_map(
-                    named_params! {":like": like, ":limit": limit as i64 + 1, ":offset": offset as i64},
+                    named_params! {
+                        ":like": filter.like(), ":account": filter.account, ":kind": filter.kind,
+                        ":limit": limit as i64 + 1, ":offset": offset as i64,
+                    },
                     card,
                 )?
                 .collect::<Sql<_>>()?;
             let has_more = cards.len() > limit;
             cards.truncate(limit);
-            Ok((attach_media(db, cards)?, has_more))
+            let mut cards = attach_media(db, cards)?;
+            for card in &mut cards {
+                card.media.retain(|m| filter.shows(&m.kind));
+            }
+            Ok((cards, has_more))
         })
         .await
     }
 
     /// How many files all pages of [`Self::history`] hold together.
-    pub async fn history_files(&self, search: &str) -> anyhow::Result<i64> {
-        let (filter, like) = history_filter(search);
+    pub async fn history_files(&self, filter: &Filter) -> anyhow::Result<i64> {
+        let filter = filter.clone();
         self.run(move |db| {
             db.prepare_cached(&format!(
-                "SELECT COUNT(*) FROM media_items WHERE status = 'done' AND tweet_id IN
-                 (SELECT tweet_id FROM posts WHERE downloaded_at IS NOT NULL {filter})"
+                "SELECT COUNT(*) FROM media_items WHERE status = 'done' AND {KIND} AND tweet_id IN
+                 (SELECT tweet_id FROM posts WHERE {})",
+                filter.posts()
             ))?
-            .query_row(named_params! {":like": like}, |r| r.get(0))
+            .query_row(
+                named_params! {
+                    ":like": filter.like(), ":account": filter.account, ":kind": filter.kind,
+                },
+                |r| r.get(0),
+            )
         })
         .await
     }
 
-    /// Kind and path of a downloaded file; None if it was never downloaded.
+    /// The accounts in History with their number of files, by name.
+    pub async fn history_accounts(&self) -> anyhow::Result<Vec<(String, i64)>> {
+        self.run(|db| {
+            db.prepare_cached(
+                "SELECT p.author_handle, COUNT(*)
+                 FROM posts p JOIN media_items m ON m.tweet_id = p.tweet_id
+                 WHERE p.downloaded_at IS NOT NULL AND m.status = 'done' AND p.author_handle != ''
+                 GROUP BY p.author_handle COLLATE NOCASE ORDER BY p.author_handle COLLATE NOCASE",
+            )?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect()
+        })
+        .await
+    }
+
+    /// A downloaded file; None if it was never downloaded, or deleted.
     pub async fn saved_file(
         &self,
         tweet_id: String,
         idx: i64,
-    ) -> anyhow::Result<Option<(String, PathBuf)>> {
+    ) -> anyhow::Result<Option<SavedFile>> {
         self.run(move |db| {
             db.prepare_cached(
-                "SELECT kind, dest_path FROM media_items
+                "SELECT kind, dest_path, status = 'downloading' FROM media_items
                  WHERE tweet_id = ? AND idx = ? AND dest_path != ''",
             )?
-            .query_row(params![tweet_id, idx], |r| Ok((r.get(0)?, r.get::<_, String>(1)?.into())))
+            .query_row(params![tweet_id, idx], |r| {
+                Ok(SavedFile {
+                    kind: r.get(0)?,
+                    path: r.get::<_, String>(1)?.into(),
+                    busy: r.get(2)?,
+                })
+            })
             .optional()
+        })
+        .await
+    }
+
+    /// A downloaded file was deleted. Its item counts as removed by the user
+    /// from now on; a post without any other is forgotten altogether, so its
+    /// link can be added again.
+    pub async fn forget_file(&self, tweet_id: String, idx: i64) -> anyhow::Result<()> {
+        self.run(move |db| {
+            let tx = db.transaction()?;
+            tx.execute(
+                "UPDATE media_items SET dest_path = '' WHERE tweet_id = ? AND idx = ?",
+                params![tweet_id, idx],
+            )?;
+            // one that waits in the queue again stays there
+            tx.execute(
+                "UPDATE media_items SET status = 'skipped', finished_at = NULL
+                 WHERE tweet_id = ? AND idx = ? AND status = 'done'",
+                params![tweet_id, idx],
+            )?;
+            tx.execute(DROP_EMPTY, [&tweet_id])?;
+            tx.commit()
         })
         .await
     }
@@ -965,8 +1094,10 @@ impl Db {
             let items = db
                 .prepare_cached(
                     "SELECT i.tweet_id, i.idx, i.kind, i.author_handle, i.status, i.dest_path,
-                            i.error_summary, i.error_detail, i.finished_at, COALESCE(p.text, '')
+                            i.error_summary, i.error_detail, i.finished_at, COALESCE(p.text, ''),
+                            COALESCE(m.dest_path, '') = ''
                      FROM job_items i LEFT JOIN posts p ON p.tweet_id = i.tweet_id
+                     LEFT JOIN media_items m ON m.tweet_id = i.tweet_id AND m.idx = i.idx
                      WHERE i.job_id = ? ORDER BY i.rowid",
                 )?
                 .query_map([id], |r| {
@@ -981,6 +1112,7 @@ impl Db {
                         error_detail: r.get(7)?,
                         finished: r.get::<_, Option<String>>(8)?.as_deref().and_then(local),
                         text: r.get(9)?,
+                        gone: r.get(10)?,
                     })
                 })?
                 .collect::<Sql<_>>()?;
@@ -1042,6 +1174,10 @@ mod tests {
         (dir, db)
     }
 
+    fn search(text: &str) -> Filter {
+        Filter { search: text.into(), ..Filter::default() }
+    }
+
     async fn queued(db: &Db) -> Vec<String> {
         db.queue().await.unwrap().into_iter().map(|c| c.tweet_id).collect()
     }
@@ -1091,15 +1227,15 @@ mod tests {
         })
         .await
         .unwrap();
-        let (first, more) = db.history("", 60, 0).await.unwrap();
+        let (first, more) = db.history(&Filter::default(), 60, 0).await.unwrap();
         assert_eq!((first.len(), more, first[0].tweet_id.as_str()), (60, true, "1069"));
         assert_eq!(first[0].media.len(), 1);
-        let (second, more) = db.history("", 60, 60).await.unwrap();
+        let (second, more) = db.history(&Filter::default(), 60, 60).await.unwrap();
         assert_eq!((second.len(), more, second[0].tweet_id.as_str()), (10, false, "1009"));
 
-        assert_eq!(db.history("1042", 60, 0).await.unwrap().0.len(), 1);
-        assert_eq!(db.history("TEST", 60, 0).await.unwrap().0.len(), 60);
-        assert_eq!(db.history("t_ster", 60, 0).await.unwrap().0.len(), 0); // _ is no wildcard
+        assert_eq!(db.history(&search("1042"), 60, 0).await.unwrap().0.len(), 1);
+        assert_eq!(db.history(&search("TEST"), 60, 0).await.unwrap().0.len(), 60);
+        assert_eq!(db.history(&search("t_ster"), 60, 0).await.unwrap().0.len(), 0); // _ is no wildcard
     }
 
     #[tokio::test]
@@ -1127,7 +1263,7 @@ mod tests {
         db.set_media_done(0, claimed[0].id, "/x/70_1.jpg".into()).await.unwrap();
         assert!(!db.skip_media("70".into(), 1).await.unwrap());
         assert!(!db.skip_media("70".into(), 9).await.unwrap());
-        assert_eq!(db.history("", 60, 0).await.unwrap().0[0].skipped, 1);
+        assert_eq!(db.history(&Filter::default(), 60, 0).await.unwrap().0[0].skipped, 1);
     }
 
     /// yt-dlp picks a post's n-th video by number, so removing the first must
@@ -1139,6 +1275,24 @@ mod tests {
         db.skip_media("71".into(), 2).await.unwrap();
         let items = db.claim_all().await.unwrap();
         assert_eq!((items[1].idx, items[1].video_number), (3, 2));
+    }
+
+    /// A post that waited to be downloaded again goes back to where it was.
+    #[tokio::test]
+    async fn clearing_the_queue_keeps_the_date_of_what_is_on_the_disk() {
+        let (_dir, db) = open();
+        db.add_post(post("74", &["photo"])).await.unwrap();
+        let job = db.create_job("download", "Batch".into()).await.unwrap();
+        let items = db.claim_all().await.unwrap();
+        db.add_job_items(job, &items).await.unwrap();
+        db.set_media_done(job, items[0].id, "/x/74_1.jpg".into()).await.unwrap();
+        db.run(|db| db.execute("UPDATE job_items SET finished_at = '2020-02-02 10:00:00'", []))
+            .await
+            .unwrap();
+        db.requeue_post("74".into()).await.unwrap();
+        assert_eq!(db.clear_queue().await.unwrap(), 1);
+        let state = db.post_state("74".into()).await.unwrap();
+        assert!(matches!(state, Some(PostState::Downloaded(at)) if at.starts_with("2020-02-0")));
     }
 
     #[tokio::test]
@@ -1185,7 +1339,7 @@ mod tests {
 
         let db = Db::open(&path).unwrap();
         assert_eq!(
-            db.history("", 60, 0)
+            db.history(&Filter::default(), 60, 0)
                 .await
                 .unwrap()
                 .0

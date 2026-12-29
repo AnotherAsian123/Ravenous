@@ -181,3 +181,34 @@ async fn folder_suggestions_go_two_levels_deep() {
     fs::create_dir(ravenous.downloads().join("new")).unwrap();
     assert_eq!(ravenous.get("/api/folders").await.count("<option"), 3);
 }
+
+#[tokio::test]
+async fn the_whole_queue_can_be_cleared() {
+    let mut ravenous = Ravenous::start().await;
+    ravenous.host.post("81", "ann", &["photo"]);
+    ravenous.host.post("82", "ann", &["photo", "photo"]);
+    ravenous.host.post("83", "ben", &["photo", "photo"]);
+    ravenous.host.answer("media/82_2", [Served::error(404)]);
+    ravenous.add(&["81", "82"]).await;
+    ravenous.download().await;
+    ravenous.post("/api/history/81/requeue", &[]).await;
+    ravenous.add(&["83"]).await;
+    assert_eq!(ravenous.get("/api/queue").await.count("post-card"), 3);
+
+    let page = ravenous.delete("/api/queue").await;
+    assert_eq!(page.toast(), "Cleared 3 posts from the queue.");
+    assert!(page.has("Nothing queued yet"));
+    // what is on the disk is still in History
+    let history = ravenous.get("/api/history").await;
+    assert_eq!(history.count("data-file="), 2);
+    assert!(history.has("81/1") && history.has("82/1"));
+    // and what was never downloaded can be added again
+    assert_eq!(ravenous.add(&["83"]).await.toast(), "Added 1 post to the queue.");
+
+    ravenous.host.hold();
+    ravenous.post("/api/download", &[]).await;
+    let page = ravenous.delete("/api/queue").await;
+    assert!(page.toast().starts_with("Nothing to clear") && page.count("status-downloading") == 2);
+    ravenous.host.open();
+    assert_eq!(ravenous.job().await["detail"], "2 downloaded");
+}

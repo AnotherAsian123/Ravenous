@@ -205,6 +205,18 @@ pub async fn share(State(app): Ctx, Query(shared): Query<Shared>) -> Result<Redi
     Ok(Redirect::to(&format!("/?shared={added}")))
 }
 
+pub async fn clear(State(app): Ctx) -> Reply {
+    let count = app.db.clear_queue().await?;
+    app.events.queue();
+    app.events.history();
+    let queue = queue_page(&app).await;
+    if count == 0 {
+        return queue
+            .with_toast("info", "Nothing to clear: what is left is downloading right now.");
+    }
+    queue.with_toast("success", format!("Cleared {count} post{} from the queue.", plural(count)))
+}
+
 pub async fn remove(State(app): Ctx, Path(id): Path<String>) -> Reply {
     app.db.remove_post(id).await?;
     app.events.queue();

@@ -7,10 +7,15 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     response::IntoResponse,
 };
+use tokio::fs;
 use tower_http::services::ServeFile;
 
-use super::Reply;
-use crate::App;
+use super::{Reply, ReplyExt};
+use crate::{
+    App,
+    db::SavedFile,
+    logging::{FailureDetail, summarise_error},
+};
 
 type Ctx = State<Arc<App>>;
 
@@ -23,7 +28,7 @@ pub async fn original(
     request: Request,
 ) -> Reply {
     match app.db.saved_file(id, idx).await? {
-        Some((_, path)) => send(path, request).await,
+        Some(saved) => send(saved.path, request).await,
         None => missing(),
     }
 }
@@ -33,7 +38,7 @@ pub async fn small(
     Path((id, idx)): Path<(String, i64)>,
     request: Request,
 ) -> Reply {
-    let Some((kind, path)) = app.db.saved_file(id.clone(), idx).await? else {
+    let Some(SavedFile { kind, path, .. }) = app.db.saved_file(id.clone(), idx).await? else {
         return missing();
     };
     match app.thumbs.of(&id, idx, &kind, &path).await {
@@ -44,6 +49,36 @@ pub async fn small(
             if kind == "photo" { send(path, request).await } else { missing() }
         }
     }
+}
+
+/// Deletes a file and everything Ravenous keeps about it.
+pub async fn delete(State(app): Ctx, Path((id, idx)): Path<(String, i64)>) -> Reply {
+    let deleted = Ok(StatusCode::NO_CONTENT.into_response());
+    let Some(SavedFile { path, busy, .. }) = app.db.saved_file(id.clone(), idx).await? else {
+        return deleted; // on another device
+    };
+    if busy {
+        return Ok(StatusCode::CONFLICT.into_response())
+            .with_toast("info", "That file is being downloaded again right now.");
+    }
+    for file in [path.clone(), path.with_extension("json")] {
+        match fs::remove_file(&file).await {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                let action = format!("delete {}", file.display());
+                let summary = summarise_error(&format!("Deleting {id}_{idx}"), &e.to_string());
+                FailureDetail { action: &action, ..Default::default() }.write(&e.into());
+                return Ok(StatusCode::INTERNAL_SERVER_ERROR.into_response())
+                    .with_toast("error", summary);
+            }
+            _ => {}
+        }
+    }
+    app.thumbs.forget(&id, idx).await;
+    app.db.forget_file(id, idx).await?;
+    log::info!("Deleted {} on request", path.display());
+    app.events.queue();
+    app.events.history();
+    deleted
 }
 
 fn missing() -> Reply {

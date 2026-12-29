@@ -5,11 +5,11 @@
   {% for job in jobs %}
   <li class="job-row" title="Open the report" onclick="openJob({{ job.id }})">
     <span class="job-icon job-{{ job.status }}">
-      {%- if job.status == "success" %}&#10003;{% elif job.status == "failed" %}&#10007;{% else %}&#9888;{% endif -%}
+      {%- if job.status == "success" %}&#10003;{% elif job.status == "failed" %}&#10007;{% elif job.status == "stopped" %}&#9632;{% else %}&#9888;{% endif -%}
     </span>
     <span class="job-body">
       <span class="job-label">{{ job.label }}</span>
-      <span class="job-detail">{{ job.detail }}{% if job.status != "success" %} — see the log file for full details{% endif %}</span>
+      <span class="job-detail">{{ job.detail }}{% if job.status != "success" && job.status != "stopped" %} — see the log file for full details{% endif %}</span>
     </span>
     <span class="job-time">{{ job.time() }}</span>
   </li>

@@ -170,6 +170,7 @@ impl Report {
                 status: match () {
                     () if done == total => "done",
                     () if count("failed") > 0 => "failed",
+                    () if count("stopped") > 0 => "stopped",
                     () if job.finished.is_none() => "downloading",
                     () => "interrupted",
                 },

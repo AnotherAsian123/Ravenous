@@ -10,7 +10,7 @@ use std::{
 use anyhow::anyhow;
 use reqwest::header::CONTENT_TYPE;
 use serde_json::{Value, json};
-use tokio::{fs, task::JoinSet};
+use tokio::{fs, sync::oneshot::Receiver, task::JoinSet};
 
 use crate::{
     config::Settings,
@@ -21,6 +21,7 @@ use crate::{
     limiter::{Attempt, Limiter, check},
     logging::{FailureDetail, excerpt, summarise_error},
     paths,
+    running::Running,
     tools::TempFile,
     video,
 };
@@ -34,6 +35,7 @@ pub struct Downloader {
     settings: Arc<Settings>,
     db: Db,
     events: Arc<Events>,
+    running: Arc<Running>,
     client: reqwest::Client,
     cookies: Arc<Cookies>,
     photos: Limiter,
@@ -48,6 +50,7 @@ impl Downloader {
         settings: Arc<Settings>,
         db: Db,
         events: Arc<Events>,
+        running: Arc<Running>,
         client: reqwest::Client,
         cookies: Arc<Cookies>,
     ) -> Self {
@@ -59,6 +62,7 @@ impl Downloader {
             settings,
             db,
             events,
+            running,
             client,
             cookies,
         }
@@ -79,11 +83,12 @@ impl Downloader {
             .create_job("download", format!("Batch download ({count} item{plural})"))
             .await?;
         self.db.add_job_items(job, &items).await?;
+        let stopped = self.running.start(job);
         self.events.queue();
         self.events.job_started();
         let (this, dest) = (self.clone(), dest.to_owned());
         tokio::spawn(async move {
-            if let Err(e) = this.run_batch(job, items, dest).await {
+            if let Err(e) = this.run_batch(job, items, dest, stopped).await {
                 log::error!("Batch {job} could not be recorded: {e:?}");
             }
         });
@@ -95,6 +100,7 @@ impl Downloader {
         job: i64,
         items: Vec<Item>,
         dest: String,
+        stopped: Receiver<()>,
     ) -> anyhow::Result<()> {
         let dest: Arc<str> = dest.into();
         let mut tasks = JoinSet::new();
@@ -103,12 +109,30 @@ impl Downloader {
             let (this, dest) = (self.clone(), dest.clone());
             tasks.spawn(async move { this.download_item(job, item, &dest).await });
         }
-        let done = tasks.join_all().await.into_iter().filter(|ok| *ok).count();
-        let failed = total - done;
-        let (status, detail) = match (done, failed) {
-            (_, 0) => ("success", format!("{done} downloaded")),
-            (0, _) => ("failed", format!("0 downloaded, {failed} failed")),
-            _ => ("partial", format!("{done} downloaded, {failed} failed")),
+        let mut failed = 0;
+        let work = async {
+            while let Some(saved) = tasks.join_next().await {
+                failed += usize::from(!saved.unwrap_or(false));
+            }
+        };
+        let mut left = 0;
+        if !self.running.unless_stopped(job, stopped, work).await {
+            tasks.shutdown().await; // also removes half-written files and ends tools
+            left = self.db.release_items(job).await?;
+        }
+        let done = total - failed - left;
+        let mut detail = format!("{done} downloaded");
+        if failed > 0 {
+            detail.push_str(&format!(", {failed} failed"));
+        }
+        if left > 0 {
+            detail.push_str(&format!(", {left} back in the queue"));
+        }
+        let status = match (done, failed) {
+            _ if left > 0 => "stopped",
+            (_, 0) => "success",
+            (0, _) => "failed",
+            _ => "partial",
         };
         self.events.job(&self.db.finish_job(job, status, detail).await?);
         Ok(())

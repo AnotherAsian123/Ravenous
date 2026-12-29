@@ -4,6 +4,10 @@
   <span class="history-when">
     {%- if job.finished.is_some() %}finished {{ job.time() }}, took {{ job.took() }}{% else %}started {{ job.time() }}{% endif -%}
   </span>
+  {% if job.finished.is_none() %}
+  <button type="button" class="btn btn-ghost btn-danger report-stop" id="stop-{{ job.id }}"
+          hx-post="/api/jobs/{{ job.id }}/stop" hx-swap="none" hx-disabled-elt="this">Stop</button>
+  {% endif %}
 </div>
 {% if job.total == 0 || job.status == "failed" %}
 <p class="report-note">{{ job.detail }}{% if job.status == "failed" %} — see the log file for full details{% endif %}</p>
@@ -59,7 +63,7 @@
 </ul>
 {% elif part == "log" %}
 <ol class="report-list report-log">
-  {% if let Some(finished) = job.finished %}<li id="log-end"><time>{{ finished.format("%H:%M:%S") }}</time> Finished: {{ job.detail }}</li>{% endif %}
+  {% if let Some(finished) = job.finished %}<li id="log-end"><time>{{ finished.format("%H:%M:%S") }}</time> {% if job.status == "stopped" %}Stopped{% else %}Finished{% endif %}: {{ job.detail }}</li>{% endif %}
   {% for item in self.log() %}
   <li id="log-{{ item.name() }}"><time>{{ item.at() }}</time>
     {% if item.status == "done" %}Saved {{ item.dest_path }}{% else %}<span class="job-failed">{{ item.error_summary }}</span>{% endif %}

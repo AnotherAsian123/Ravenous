@@ -622,7 +622,8 @@ function showBubble(job) {
   const level = job.status === "success" ? "success" : job.status === "failed" ? "error" : "info";
   const el = makeNotice(job, `toast bubble toast-${level}`);
   const title = document.createElement("strong");
-  title.textContent = `${job.status === "success" ? "✓" : job.status === "failed" ? "✗" : "⚠"} ${job.label}`;
+  const icon = { success: "✓", failed: "✗", stopped: "■" }[job.status] || "⚠";
+  title.textContent = `${icon} ${job.label}`;
   const body = document.createElement("span");
   body.textContent = job.detail + " — click to dismiss";
   const report = document.createElement("button");

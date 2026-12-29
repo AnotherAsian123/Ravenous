@@ -703,6 +703,8 @@ html:has(.viewer[open]) { overflow: hidden; }
 
 .report-title { color: var(--icy); font-size: 1.1rem; }
 
+.report-stop { margin-left: auto; }
+
 .report-note { margin-top: 0.5rem; font-size: 0.9rem; }
 
 .report-bar {
@@ -1054,7 +1056,7 @@ button.tile { border: none; cursor: zoom-in; color: var(--pale); }
 
 .job-success { color: var(--aqua); }
 .job-failed { color: var(--failure); }
-.job-partial { color: var(--icy); }
+.job-partial, .job-stopped { color: var(--icy); }
 
 .job-body { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; flex: 1; }
 

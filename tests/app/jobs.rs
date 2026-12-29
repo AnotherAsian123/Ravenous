@@ -1,3 +1,5 @@
+use serde_json::json;
+
 use crate::support::*;
 
 #[tokio::test]
@@ -91,4 +93,61 @@ async fn long_reports_are_cut_until_all_is_asked_for() {
     let all = ravenous.get("/api/jobs/1?part=downloads&all=true").await;
     assert_eq!(all.count("data-file="), 240);
     assert!(!all.has("Show all") && !ravenous.get("/api/jobs/1?part=posts").await.has("Show all"));
+}
+
+#[tokio::test]
+async fn a_running_job_can_be_stopped() {
+    let mut ravenous = Ravenous::start().await;
+    ravenous.host.post("56", "fay", &["photo"]);
+    ravenous.host.post("57", "fay", &["photo"; 3]);
+    ravenous.add(&["56"]).await;
+    ravenous.download().await;
+    ravenous.add(&["57"]).await;
+    ravenous.host.hold();
+    ravenous.post("/api/download", &[]).await;
+    assert!(ravenous.get("/api/jobs/2").await.has("/api/jobs/2/stop"));
+    assert_eq!(ravenous.post("/api/jobs/2/stop", &[]).await.status, 204);
+    let job = ravenous.job().await;
+    assert_eq!(
+        (&job["status"], &job["detail"]),
+        (&json!("stopped"), &json!("0 downloaded, 3 back in the queue"))
+    );
+
+    let queue = ravenous.get("/api/queue").await;
+    assert_eq!(queue.count("status-pending"), 3);
+    let left = std::fs::read_dir(ravenous.downloads().join("fay")).unwrap().count();
+    assert_eq!(left, 2, "only the first file and its sidecar");
+    let report = ravenous.get("/api/jobs/2?part=posts").await;
+    assert!(report.has("status-stopped") && !report.has("/api/jobs/2/stop"));
+    assert!(!ravenous.get("/api/notifications").await.has("see the log file"));
+    assert!(ravenous.post("/api/jobs/2/stop", &[]).await.toast().contains("already finished"));
+
+    ravenous.host.open();
+    assert_eq!(ravenous.download().await["detail"], "3 downloaded");
+}
+
+/// Stopping ends the tool that is running, not only the wait for it.
+#[tokio::test]
+async fn a_watch_fetch_can_be_stopped() {
+    let mut ravenous = Ravenous::with(|s| s.gallery_dl = stub("endless")).await;
+    ravenous.upload_cookies(COOKIES).await;
+    ravenous.post("/api/watch", &[("handle", "idol")]).await;
+    ravenous.post("/api/watch/fetch", &[]).await;
+    let note = ravenous.config().join("cookies/pid");
+    let pid = loop {
+        match std::fs::read_to_string(&note) {
+            Ok(pid) if pid.ends_with('\n') => break pid,
+            _ => tokio::time::sleep(std::time::Duration::from_millis(10)).await,
+        }
+    };
+    ravenous.post("/api/jobs/1/stop", &[]).await;
+    assert_eq!(ravenous.job().await["status"], "stopped");
+    let running = std::path::PathBuf::from(format!("/proc/{}/cmdline", pid.trim()));
+    for _ in 0..100 {
+        if !std::fs::read(&running).is_ok_and(|line| !line.is_empty()) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("the tool is still running");
 }

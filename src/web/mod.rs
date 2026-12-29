@@ -56,6 +56,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/sort/apply", post(settings::sort_apply))
         .route("/api/jobs", get(jobs::list))
         .route("/api/jobs/{id}", get(jobs::report))
+        .route("/api/jobs/{id}/stop", post(jobs::stop))
         .route("/api/notifications", get(jobs::bell))
         .route("/api/notifications/badge", get(jobs::badge))
         .route("/api/cookies", get(settings::cookies))

@@ -85,7 +85,8 @@ CREATE TABLE IF NOT EXISTS jobs (
 
 -- What each download job did with each file, for its report. A record of its
 -- own, because the file may since have been retried by a later job, or its post
--- removed. status: downloading -> done | failed, or 'interrupted' by a restart.
+-- removed. status: downloading -> done | failed, or 'stopped' by the user, or
+-- 'interrupted' by a restart.
 CREATE TABLE IF NOT EXISTS job_items (
     job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
     media_id INTEGER NOT NULL,
@@ -892,6 +893,26 @@ impl Db {
                 params![job, ids],
             )
             .map(drop)
+        })
+        .await
+    }
+
+    /// Puts back in the queue what a stopped job did not finish; returns how
+    /// many files that is.
+    pub async fn release_items(&self, job: i64) -> anyhow::Result<usize> {
+        self.run(move |db| {
+            let tx = db.transaction()?;
+            tx.execute(
+                "UPDATE media_items SET status = 'pending' WHERE status = 'downloading' AND id IN
+                 (SELECT media_id FROM job_items WHERE job_id = ? AND status = 'downloading')",
+                [job],
+            )?;
+            let left = tx.execute(
+                "UPDATE job_items SET status = 'stopped' WHERE job_id = ? AND status = 'downloading'",
+                [job],
+            )?;
+            tx.commit()?;
+            Ok(left)
         })
         .await
     }
